@@ -134,6 +134,12 @@ if (untitledTools.length > 0) {
   );
 }
 
+// One validator per tool with an outputSchema, shared by registerTool and the
+// handler's own check (see the "tool call" log: reason "output_schema").
+const OUTPUT_SCHEMAS = new Map(
+  TOOLS.filter((t) => t.outputSchema).map((t) => [t.name, fromJsonSchema(t.outputSchema as never)]),
+);
+
 function resolveTool(name: string): ToolDef | undefined {
   return TOOL_MAP.get(name);
 }
@@ -779,7 +785,7 @@ function createMcpServer(ctx?: TelemetryContext): McpServer {
         inputSchema: z.object(shape),
         // Derived from openapi.yaml by generate.ts and checked against live responses
         // (tests/output-schema.check.ts); the SDK validates structuredContent against it.
-        ...(tool.outputSchema ? { outputSchema: fromJsonSchema(tool.outputSchema as never) } : {}),
+        ...(OUTPUT_SCHEMAS.has(name) ? { outputSchema: OUTPUT_SCHEMAS.get(name) } : {}),
         icons: ICONS,
         annotations: {
           title, // legacy ToolAnnotations.title, for hosts that read the label from annotations
@@ -793,7 +799,16 @@ function createMcpServer(ctx?: TelemetryContext): McpServer {
         const call = startToolCall(name, ctx ?? { client: 'unknown', via: 'mcp' }, args);
         try {
           const result = await callUpstream(tool, args as Record<string, unknown>, call.ctx);
-          call.done();
+          // The SDK rejects structuredContent that does not match the outputSchema after
+          // this handler returns; check here too so such failures show up in the log.
+          const schema = OUTPUT_SCHEMAS.get(name);
+          const check = schema ? await schema['~standard'].validate(result) : undefined;
+          if (check && 'issues' in check && check.issues) {
+            const detail = check.issues.slice(0, 3).map((i) => i.message).join('; ');
+            call.done(new Error(`output schema mismatch: ${detail}`), { reason: 'output_schema' });
+          } else {
+            call.done();
+          }
           return {
             // Text for every client; structuredContent where an outputSchema is declared.
             content: [

@@ -8,7 +8,7 @@
     "organization": "Coret Genealogy",
     "url": "https://genealogie.coret.org"
   },
-  "version": "2.0.0",
+  "version": "2.0.1",
   "documentationUrl": "https://github.com/coret/openarchieven-mcp-server",
   "capabilities": {
     "streaming": true,

@@ -16,7 +16,7 @@ https://api.openarchieven.nl/openapi.yaml   (remote)
 A schema-aware server that automatically converts the OpenAPI specification into callable tools and exposes them through multiple transports:
 
 * MCP Remote (JSON-RPC over Streamable HTTP), MCP spec **2026-07-28** and legacy **2025-11-25**, on the v2 TypeScript SDK
-* 22 tools (21 generated from OpenAPI, plus the `view_transcription` MCP App), 8 with `outputSchema` / `structuredContent`
+* 22 tools (21 generated from OpenAPI, plus the `view_transcription` MCP App), 7 with `outputSchema` / `structuredContent`
 * Record resources with completion, `resource_link` blocks in search results, three research prompts, server instructions
 * HTTP JSON API
 * SSE streaming with auto-pagination
@@ -179,14 +179,17 @@ Behaviour worth knowing:
 
 `generate.ts` derives an `outputSchema` (JSON Schema 2020-12) from each endpoint's 200 response in `openapi.yaml`, with `$ref`s resolved. The schema is **relaxed** so that it describes shape without becoming brittle: `required`, `enum`, `format`, `pattern`, size limits and `additionalProperties` are dropped and `oneOf` becomes `anyOf`. Only object-typed responses get one (the 9 array responses, e.g. `get_archives`, do not). Tools with an `outputSchema` return the JSON both as text and as `structuredContent`; the SDK validates the latter.
 
-`npm run check:output-schema` calls the live API for every such tool (several argument sets each) and validates the responses. Tools whose responses do not match the documented schema are listed in `NO_OUTPUT_SCHEMA` in `generate.ts`.
+`npm run check:output-schema` calls the live API for every such tool (a few fixed argument sets each); `npm run check:output-schema:sample` is the broad version (about 150 different records for `show_record`, collected from searches over 20 names, 18 archives and 7 source types, plus more variants for the other tools). Run the sample check before giving a tool an `outputSchema`. Tools whose responses do not match the documented schema are listed in `NO_OUTPUT_SCHEMA` in `generate.ts`.
+
+The server also validates each result against the `outputSchema` itself before returning it: the SDK would turn a mismatch into a tool error, and the handler logs that call as `ok:false`, `reason:"output_schema"` with the first validation messages, so it shows up as a failed call in the logs.
 
 Observations on the API spec, found by that check (to be fixed in the Open Archives `openapi.yaml`, after which the tools can get an `outputSchema`):
 
 * `SearchDoc.eventplace` is documented as a string, but the API returns an **array of strings** or `null` (`search_records`, `match_record`, `get_births`, `get_deaths`, `get_marriages`).
 * `FirstNamesResponse.response.firstnames` is documented as an object, but an empty result is `[]`, PHP's encoding of an empty associative array (`get_first_name_stats`).
+* `A2ARecord.Person` and `A2ARecord.RelationEP` are documented as arrays, but a record with a **single** person or relation returns an object (XML-to-JSON collapses a single element): 76 of 147 sampled records (`show_record`). v2.0.0 declared an `outputSchema` for `show_record` and therefore failed on such records; fixed in v2.0.1 by excluding it.
 
-Tools with an `outputSchema`: `show_record`, `get_family_name_stats`, `get_profession_stats`, `get_breakdown`, `get_census_data`, `search_transcriptions`, `browse_transcriptions`, `show_transcription` (and `view_transcription`, which always returned `structuredContent` for its viewer).
+Tools with an `outputSchema`: `get_family_name_stats`, `get_profession_stats`, `get_breakdown`, `get_census_data`, `search_transcriptions`, `browse_transcriptions`, `show_transcription` (and `view_transcription`, which always returned `structuredContent` for its viewer).
 
 ### Records as resources
 
@@ -834,7 +837,7 @@ For privacy questions or requests, contact:
 - [x] `outputSchema` / `structuredContent` for object responses
 - [x] Record resources, completion, `resource_link` in search results
 - [x] Prompts for common research workflows
-- [ ] Fix `openapi.yaml` (array-valued `eventplace`, empty `firstnames` as `[]`), then drop the `NO_OUTPUT_SCHEMA` exclusions
+- [ ] Fix `openapi.yaml` (array-valued `eventplace`, empty `firstnames` as `[]`, single `Person` / `RelationEP` as an object), then drop the `NO_OUTPUT_SCHEMA` exclusions
 - [ ] `outputSchema` for the 9 array responses (2026-07-28 allows any JSON value as `structuredContent`; legacy clients expect an object)
 - [ ] Icons on `view_transcription` once ext-apps' `registerAppTool` accepts them
 - [ ] Progress notifications for paginated SSE/stream calls (needs `responseMode: 'sse'` for those requests)
@@ -855,7 +858,7 @@ For privacy questions or requests, contact:
 # Version
 
 ```text
-v2.0.0
+v2.0.1
 ```
 
 Schema-perfect OpenAPI-generated MCP server for Open Archives.

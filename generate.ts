@@ -63,6 +63,10 @@ export const NO_OUTPUT_SCHEMA = new Set<string>([
   'get_marriages',
   // response.firstnames is documented as an object; an empty result is [] (PHP).
   'get_first_name_stats',
+  // A2ARecord.Person / RelationEP are documented as arrays; a record with a single
+  // person or relation returns an object (XML-to-JSON collapses one element).
+  // Found by tests/output-schema.sample.ts: 76 of 147 sampled records.
+  'show_record',
 ]);
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
