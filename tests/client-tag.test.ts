@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  cacheOutcome,
   classifyClient,
   deploymentHost,
   sanitizeToken,
@@ -73,6 +74,22 @@ describe('deploymentHost', () => {
   it('detects Vercel', () => {
     assert.equal(deploymentHost({ VERCEL: '1' }), 'vercel');
     assert.equal(deploymentHost({}), 'self');
+  });
+
+  it('prefers an explicit, sanitized MCP_DEPLOYMENT', () => {
+    assert.equal(deploymentHost({ MCP_DEPLOYMENT: 'hosted', VERCEL: '1' }), 'hosted');
+    assert.equal(deploymentHost({ MCP_DEPLOYMENT: 'My Server' }), 'my-server');
+    assert.equal(deploymentHost({ MCP_DEPLOYMENT: ';;' }), 'self');
+  });
+});
+
+describe('cacheOutcome', () => {
+  it('summarises the cache counters of a tool call', () => {
+    assert.equal(cacheOutcome(undefined), 'none');
+    assert.equal(cacheOutcome({ hits: 0, misses: 0 }), 'none');
+    assert.equal(cacheOutcome({ hits: 2, misses: 0 }), 'hit');
+    assert.equal(cacheOutcome({ hits: 0, misses: 1 }), 'miss');
+    assert.equal(cacheOutcome({ hits: 1, misses: 1 }), 'mixed');
   });
 });
 

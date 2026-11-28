@@ -4,6 +4,10 @@ cd /home/http/www.openarch.nl/mcp
 
 export NODE_ENV=production
 export PORT=3001
+# Only reachable through the Apache reverse proxy (mcp.openarchieven.nl).
+export HOST=127.0.0.1
+# Deployment tag in the upstream User-Agent (host=hosted) and in the logs.
+export MCP_DEPLOYMENT=hosted
 export LOG_LEVEL=info
 # export ALLOWED_ORIGINS=
 # export REDIS_URL=redis://localhost:6379/5

@@ -41,6 +41,7 @@ import {
 } from './cache-ttl.js';
 import { findUntitledTools, titleFor } from './tool-titles.js';
 import {
+  cacheOutcome,
   classifyClient,
   deploymentHost,
   upstreamUserAgent,
@@ -67,6 +68,8 @@ const log = pino({
 // ─── Config ───────────────────────────────────────────────────────────────────
 
 const PORT = parseInt(process.env['PORT'] ?? '3001', 10);
+// Bind address; the hosted endpoint listens on 127.0.0.1 behind Apache.
+const LISTEN_HOST = process.env['HOST'] ?? '0.0.0.0';
 const UPSTREAM_BASE = process.env['UPSTREAM_BASE'] ?? 'https://api.openarchieven.nl/1.1';
 const RATE_LIMIT_RPS = parseInt(process.env['RATE_LIMIT_RPS'] ?? '4', 10);
 const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379/5';
@@ -280,8 +283,10 @@ async function callUpstream(
   const cached = await cacheGet(key);
   if (cached !== null) {
     log.debug({ tool: tool.name, params }, 'cache hit');
+    if (ctx?.cache) ctx.cache.hits++;
     return cached;
   }
+  if (ctx?.cache) ctx.cache.misses++;
 
   await rateLimiter.acquire();
 
@@ -505,7 +510,9 @@ function registerViewer(server: McpServer, ctx?: TelemetryContext): void {
       _meta: { ui: { resourceUri: VIEWER_URI } },
     },
     async ({ ids, highlight_term }) => {
-      const settled = await Promise.allSettled(ids.map((id) => fetchTranscriptionPage(id, ctx)));
+      const call = startToolCall('view_transcription', ctx ?? { client: 'unknown', via: 'mcp' }, { ids, highlight_term });
+      const settled = await Promise.allSettled(ids.map((id) => fetchTranscriptionPage(id, call.ctx)));
+      call.done(settled.every((r) => r.status === 'rejected') ? new Error('no page could be loaded') : undefined);
       const pages = settled
         .filter((r): r is PromiseFulfilledResult<ViewerPage> => r.status === 'fulfilled')
         .map((r) => r.value);
@@ -578,7 +585,7 @@ function registerViewer(server: McpServer, ctx?: TelemetryContext): void {
 function createMcpServer(ctx?: TelemetryContext): McpServer {
   const server = new McpServer({
     name: 'openarchieven',
-    version: '1.2.0',
+    version: '1.3.0',
   });
 
   const registerTool = (name: string, tool: ToolDef) => {
@@ -598,15 +605,16 @@ function createMcpServer(ctx?: TelemetryContext): McpServer {
         },
       },
       async (args) => {
-        log.info({ tool: name, client: ctx?.client, args }, 'mcp tool call');
+        const call = startToolCall(name, ctx ?? { client: 'unknown', via: 'mcp' }, args);
         try {
-          const result = await callUpstream(tool, args as Record<string, unknown>, ctx);
+          const result = await callUpstream(tool, args as Record<string, unknown>, call.ctx);
+          call.done();
           return {
             content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
           };
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          log.error({ tool: name, err: msg }, 'tool call failed');
+          call.done(err);
           return {
             content: [{ type: 'text' as const, text: `Error: ${msg}` }],
             isError: true,
@@ -678,6 +686,38 @@ function httpContext(req: Request, via: Via, clientInfo?: { name?: unknown; vers
   };
 }
 
+/**
+ * One structured log line per tool call ("tool call"): tool, client, transport,
+ * upstream cache outcome, duration, success and arguments. Feeds the operator
+ * dashboard (see README "Usage telemetry").
+ */
+function startToolCall(tool: string, base: TelemetryContext, args: unknown) {
+  const ctx: TelemetryContext = { client: base.client, via: base.via, cache: { hits: 0, misses: 0 } };
+  const t0 = Date.now();
+  return {
+    ctx,
+    done(err?: unknown, extra: Record<string, unknown> = {}) {
+      const fields = {
+        tool,
+        client: ctx.client,
+        via: ctx.via,
+        cache: cacheOutcome(ctx.cache),
+        upstream_calls: (ctx.cache?.hits ?? 0) + (ctx.cache?.misses ?? 0),
+        ms: Date.now() - t0,
+        ok: !err,
+        ...extra,
+        args,
+      };
+      if (err) {
+        const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+        log.warn({ ...fields, status, err: err instanceof Error ? err.message : String(err) }, 'tool call');
+      } else {
+        log.info(fields, 'tool call');
+      }
+    },
+  };
+}
+
 // ─── Request logging middleware ───────────────────────────────────────────────
 
 const app = express();
@@ -692,6 +732,10 @@ app.use((req: Request, res: Response, next: NextFunction) => {
       path: req.path,
       status: res.statusCode,
       ms: Date.now() - t0,
+      // Set by handleMcp for JSON-RPC requests.
+      rpc: res.locals['rpc'],
+      tool: res.locals['tool'],
+      client: res.locals['client'],
     }, 'request');
   });
   next();
@@ -755,13 +799,15 @@ app.post('/tools/:name', async (req: Request, res: Response) => {
     return;
   }
 
+  const call = startToolCall(name, httpContext(req, 'http'), req.body);
   try {
-    const result = await callUpstream(tool, req.body as Record<string, unknown>, httpContext(req, 'http'));
+    const result = await callUpstream(tool, req.body as Record<string, unknown>, call.ctx);
+    call.done();
     res.json(result);
   } catch (err) {
     const status = axios.isAxiosError(err) ? (err.response?.status ?? 500) : 500;
     const msg = err instanceof Error ? err.message : String(err);
-    log.error({ tool: name, status, err: msg }, 'http tool call failed');
+    call.done(err);
     res.status(status).json({ error: msg });
   }
 });
@@ -783,20 +829,22 @@ app.get('/events/:name', async (req: Request, res: Response) => {
   const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 10_000);
   req.on('close', () => clearInterval(heartbeat));
 
+  let call: ReturnType<typeof startToolCall> | undefined;
   try {
     const params = req.query as Record<string, unknown>;
-    log.info({ tool: name, params }, 'sse stream start');
+    call = startToolCall(name, httpContext(req, 'sse'), params);
     let pages = 0;
-    for await (const page of paginate(tool, params, httpContext(req, 'sse'))) {
+    for await (const page of paginate(tool, params, call.ctx)) {
       res.write(`event: page\ndata: ${JSON.stringify(page.data)}\n\n`);
       pages++;
       if (page.done) break;
     }
-    log.info({ tool: name, pages }, 'sse stream done');
+    call.done(undefined, { pages });
     res.write('event: done\ndata: {}\n\n');
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    log.error({ tool: name, err: msg }, 'sse stream error');
+    if (call) call.done(err);
+    else log.error({ tool: name, err: msg }, 'sse stream error');
     res.write(`event: error\ndata: ${JSON.stringify({ error: msg })}\n\n`);
   } finally {
     clearInterval(heartbeat);
@@ -816,19 +864,21 @@ app.post('/stream/:name', async (req: Request, res: Response) => {
   res.setHeader('Content-Type', 'application/x-ndjson');
   res.setHeader('Transfer-Encoding', 'chunked');
 
+  let call: ReturnType<typeof startToolCall> | undefined;
   try {
     const params = req.body as Record<string, unknown>;
-    log.info({ tool: name, params }, 'chunked stream start');
+    call = startToolCall(name, httpContext(req, 'stream'), params);
     let pages = 0;
-    for await (const page of paginate(tool, params, httpContext(req, 'stream'))) {
+    for await (const page of paginate(tool, params, call.ctx)) {
       res.write(JSON.stringify(page.data) + '\n');
       pages++;
       if (page.done) break;
     }
-    log.info({ tool: name, pages }, 'chunked stream done');
+    call.done(undefined, { pages });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    log.error({ tool: name, err: msg }, 'chunked stream error');
+    if (call) call.done(err);
+    else log.error({ tool: name, err: msg }, 'chunked stream error');
     res.write(JSON.stringify({ error: msg }) + '\n');
   } finally {
     res.end();
@@ -890,6 +940,13 @@ async function handleMcp(req: Request, res: Response, next: NextFunction) {
       ? ((body as { params?: { clientInfo?: { name?: unknown; version?: unknown } } }).params?.clientInfo ?? null)
       : null;
   const ctx = httpContext(req, 'mcp', clientInfo);
+  // Picked up by the request-logging middleware.
+  res.locals['rpc'] = typeof method === 'string' ? method : undefined;
+  res.locals['client'] = ctx.client;
+  if (method === 'tools/call') {
+    const toolName = (body as { params?: { name?: unknown } }).params?.name;
+    if (typeof toolName === 'string') res.locals['tool'] = toolName;
+  }
   if (method === 'initialize') {
     // Raw signals, so the client mapping in client-tag.ts can be refined from the logs.
     log.info(
@@ -960,9 +1017,11 @@ const isEntrypoint =
   import.meta.url === pathToFileURL(process.argv[1] ?? '').href;
 
 if (isEntrypoint) {
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, LISTEN_HOST, () => {
     log.info({
       port: PORT,
+      host: LISTEN_HOST,
+      deployment: HOST,
       tools: TOOLS.length,
       upstream: UPSTREAM_BASE,
       rateLimit: `${RATE_LIMIT_RPS} req/s`,

@@ -242,28 +242,40 @@ GET /health
 
 ## Usage telemetry
 
-The hosted endpoint runs on Vercel, so its own request logs are short-lived. Usage is instead measured from the **upstream API access log**: every tool call that reaches `api.openarchieven.nl` carries a tagged User-Agent (since v1.2.0):
+The hosted endpoint `mcp.openarchieven.nl` runs on the Open Archives web server (systemd unit behind an Apache reverse proxy, listening on `127.0.0.1:3001`). Usage is visible in three places:
+
+1. **Application log** (pino JSON on stdout, collected by journald): one `"tool call"` line per tool call and one `"request"` line per HTTP request, see below.
+2. **Front-door access log** of the reverse proxy: source IP, User-Agent, path, status and latency of every request to `mcp.openarchieven.nl`.
+3. **Upstream API access log**: every request that reaches `api.openarchieven.nl` carries a tagged User-Agent (since v1.2.0):
 
 ```text
-openarchieven-mcp-server/1.2.0 (+https://github.com/coret/openarchieven-mcp-server; tool=search_records; client=claude-ai; host=vercel; via=mcp)
+openarchieven-mcp-server/1.3.0 (+https://github.com/coret/openarchieven-mcp-server; tool=search_records; client=claude-ai; host=hosted; via=mcp)
 ```
 
 | Field | Values | Source |
 | --- | --- | --- |
 | `tool` | MCP tool name (`view_transcription` is reported as itself, although it calls `/transcriptions/show.json`) | the tool being executed |
 | `client` | `claude-ai`, `claude-code`, `chatgpt`, `mistral`, `copilot`, `cursor`, `vscode`, `mcp-inspector`, `gemini`, `perplexity`, `windsurf`, otherwise the first product token of the caller's User-Agent (e.g. `python-httpx`), or `unknown` | `initialize` `clientInfo`, then the request `Origin`, then its `User-Agent` ([`client-tag.ts`](client-tag.ts)) |
-| `host` | `vercel` or `self` | `VERCEL` environment variable |
+| `host` | `MCP_DEPLOYMENT` when set (the hosted endpoint uses `hosted`), else `vercel` (`VERCEL` set) or `self` | environment |
 | `via` | `mcp` (JSON-RPC), `http` (`POST /tools/:name`), `sse` (`GET /events/:name`), `stream` (`POST /stream/:name`) | the route |
 
 Tokens are restricted to `[a-z0-9._-]{1,32}`: the tag never carries IP addresses, tool arguments or free text. Requests to third-party image hosts (IIIF scans in `view_transcription`) use the plain, untagged User-Agent.
 
-On `initialize` the server also logs the raw `User-Agent`, `Origin` and `clientInfo` (`msg: "mcp initialize"`), so the client mapping can be refined from the runtime logs.
+Application log lines (since v1.3.0):
 
-What this does **not** measure:
+```json
+{"msg":"tool call","tool":"search_records","client":"claude-ai","via":"mcp","cache":"miss","upstream_calls":1,"ms":84,"ok":true,"args":{"name":"Jansen"}}
+{"msg":"request","method":"POST","path":"/","status":200,"ms":86,"rpc":"tools/call","tool":"search_records","client":"claude-ai"}
+```
 
-* `initialize`, `tools/list` and `resources/read` never reach the upstream API, so handshakes and tool listings are invisible in the access log.
-* With Redis enabled (self-hosted), cache hits produce no upstream request and are not counted. The hosted endpoint runs without Redis, so there every tool call is one upstream request (paginated SSE/stream calls are one request per page).
-* Stateless transport: there is no session id, so calls cannot be grouped into conversations.
+* `cache` is `hit`, `miss`, `mixed` (several upstream calls, e.g. `view_transcription` or a paginated stream) or `none`; failed calls are logged at `warn` with `ok:false`, `err` and the upstream `status`.
+* `rpc` is the JSON-RPC method (`initialize`, `tools/list`, `tools/call`, ...), so handshakes and tool listings can be counted per client.
+* On `initialize` the server also logs the raw `User-Agent`, `Origin` and `clientInfo` (`msg: "mcp initialize"`), so the client mapping can be refined.
+
+Limits:
+
+* With Redis (the hosted endpoint uses it), cache hits produce no upstream request: count tool calls from the application log, not from the upstream access log.
+* Stateless transport: there is no session id, so calls cannot be grouped into conversations, and `clientInfo` is only known on `initialize` (later requests are classified by `Origin` / `User-Agent`).
 
 ---
 
@@ -307,6 +319,8 @@ cp .env.example .env
 | `RATE_LIMIT_RPS`| `4` | Upstream requests per second |
 | `REDIS_URL` | `redis://localhost:6379/5` | Redis connection URL (db 5) |
 | `CACHE_TTL` | `3600` | Fallback cache TTL in seconds (used for tools not in the per-tool map; see [Redis Cache](#redis-cache)) |
+| `HOST` | `0.0.0.0` | Bind address (the hosted endpoint uses `127.0.0.1` behind its reverse proxy) |
+| `MCP_DEPLOYMENT` | _(unset)_ | Deployment tag in the upstream User-Agent (`host=`); default `vercel` / `self` |
 | `LOG_LEVEL` | `info` | `trace` `debug` `info` `warn` `error` `fatal` |
 | `NODE_ENV` | _(unset)_ | Set to `production` for JSON logs (default: pretty-printed) |
 | `ALLOWED_ORIGINS` | _(empty)_ | Extra Origin headers allowed on the MCP endpoint (comma-separated). Claude domains and requests without an Origin header are always allowed. |
@@ -371,10 +385,22 @@ Expected startup (development — pretty-printed):
 
 In production (`NODE_ENV=production`) each log line is a single JSON object.
 
-Server binds to:
+Server binds to `http://$HOST:$PORT` (default `http://0.0.0.0:3001`).
 
-```text
-http://0.0.0.0:3001
+## Hosted endpoint (systemd)
+
+`mcp.openarchieven.nl` runs from [`start.sh`](start.sh) (regenerates `generated/tools.json` and `dist/viewer.html`, then starts the server with `HOST=127.0.0.1` and `MCP_DEPLOYMENT=hosted`) as the systemd unit `openarchieven-mcp` behind an Apache reverse proxy. SSE (`/events/`) needs response buffering off, e.g. for Apache:
+
+```apache
+SetEnvIf Request_URI "^/events/" no-gzip=1
+ProxyPass /events/ http://127.0.0.1:3001/events/ flushpackets=on
+ProxyPass / http://127.0.0.1:3001/
+ProxyPassReverse / http://127.0.0.1:3001/
+```
+
+```bash
+sudo systemctl restart openarchieven-mcp
+sudo systemctl status openarchieven-mcp      # logs: journalctl -u openarchieven-mcp
 ```
 
 ---
@@ -594,7 +620,8 @@ npx tsx generate.ts
 ## Restart server
 
 ```bash
-npx tsx server.ts
+npx tsx server.ts                         # local / development
+sudo systemctl restart openarchieven-mcp  # hosted endpoint
 ```
 
 ## Run tests
@@ -656,9 +683,9 @@ The full privacy policies of the operators apply in addition to this section:
 
 * **Tool arguments** (e.g. a search name, an archive code, a record
   identifier) are received from the MCP client.
-* **HTTP request metadata** — method, path, status code, latency, and the
-  source IP — is observed by the hosting platform (Vercel) in front of the
-  hosted endpoint at `mcp.openarchieven.nl`.
+* **HTTP request metadata**: method, path, status code, latency, the
+  source IP and the `User-Agent` are logged by the reverse proxy in front
+  of the hosted endpoint at `mcp.openarchieven.nl`.
 * **Client product name**: the server derives a short product tag (for
   example `claude-ai` or `chatgpt`) from the caller's `User-Agent`, `Origin`
   or MCP `clientInfo`, and includes it, with the tool name, in the
@@ -673,11 +700,13 @@ The full privacy policies of the operators apply in addition to this section:
 * Tool arguments are forwarded verbatim over HTTPS to
   `https://api.openarchieven.nl/1.1` to fulfill the request, and the
   upstream response is returned to the caller.
-* **Application logs** (tool name, arguments, status, latency) are written
-  to `stdout` via [pino](https://github.com/pinojs/pino). On the hosted
-  endpoint these logs are **ephemeral**: they are not written to disk and
-  are lost on process restart. Set `LOG_LEVEL=warn` to suppress argument
-  logging.
+* **Application logs** (tool name, arguments, client product tag,
+  transport, cache outcome, status, latency; see
+  [Usage telemetry](#usage-telemetry)) are written to `stdout` via
+  [pino](https://github.com/pinojs/pino). On the hosted endpoint they are
+  collected by the system journal and the operator's log monitoring, and
+  used to operate and improve the service. They contain no IP addresses.
+  Self-hosters can set `LOG_LEVEL=warn` to suppress them.
 * **Cache** (optional): when Redis is configured, upstream responses are
   cached under keys of the form `mcp:<tool>:<sorted-params-json>`. The
   cache contains response bodies only; no user identifiers are stored.
@@ -693,9 +722,9 @@ observability third parties involved.
 | Data | Retention |
 | --- | --- |
 | Tool arguments and responses | Not persisted by the application |
-| Application logs | Ephemeral (`stdout`, lost on restart) |
+| Application logs (incl. tool arguments) | 30 days in the operator's log monitoring (Grafana Loki); the system journal rotates sooner |
 | Redis cache entries | Per-tool TTL (6 hours – 7 days; immutable historical lookups never expire). See [Redis Cache](#redis-cache). |
-| Hosting-platform request logs | Per the hosting provider's standard retention policy |
+| Reverse-proxy access logs of `mcp.openarchieven.nl` (IP address, User-Agent) | About 14 days as files, 30 days in the operator's log monitoring |
 | Open Archives API access logs (incl. the tool arguments in the request URL and the client product tag) | About 14 days as files, 30 days in the operator's monitoring (Grafana Loki) |
 
 ## Security
@@ -723,9 +752,8 @@ For privacy questions or requests, contact:
 
 # Recommended Production Upgrades
 
-* HTTPS reverse proxy (nginx / caddy)
-* PM2 or systemd process manager
-* Structured JSON logging (pino / winston)
+* HTTPS reverse proxy (Apache / nginx / caddy), with `HOST=127.0.0.1`
+* systemd (or PM2) process manager
 * Request tracing (OpenTelemetry)
 * Auth middleware if server is public-facing
 * Shared Redis for multi-instance deployments
@@ -735,7 +763,7 @@ For privacy questions or requests, contact:
 # Version
 
 ```text
-v1.2.0
+v1.3.0
 ```
 
 Schema-perfect OpenAPI-generated MCP server for Open Archives.

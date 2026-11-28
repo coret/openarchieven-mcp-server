@@ -28,6 +28,16 @@ export type Via = 'mcp' | 'http' | 'sse' | 'stream';
 export interface TelemetryContext {
   client: string;
   via: Via;
+  /** Upstream cache outcome of the current tool call (filled in by callUpstream). */
+  cache?: { hits: number; misses: number };
+}
+
+/** Summarise the cache counters of one tool call: hit, miss, mixed or none. */
+export function cacheOutcome(c?: { hits: number; misses: number }): 'hit' | 'miss' | 'mixed' | 'none' {
+  if (!c || c.hits + c.misses === 0) return 'none';
+  if (c.misses === 0) return 'hit';
+  if (c.hits === 0) return 'miss';
+  return 'mixed';
 }
 
 const TOKEN_RE = /^[a-z0-9._-]{1,32}$/;
@@ -96,8 +106,13 @@ export function classifyClient(sig: ClientSignals): string {
   return (ua && firstProduct(ua)) || 'unknown';
 }
 
-/** Where this process runs: Vercel sets VERCEL=1 in every function. */
-export function deploymentHost(env: NodeJS.ProcessEnv = process.env): 'vercel' | 'self' {
+/**
+ * Where this process runs. MCP_DEPLOYMENT names it explicitly (the hosted
+ * endpoint sets "hosted"); otherwise Vercel (VERCEL=1) or a self-hosted copy.
+ */
+export function deploymentHost(env: NodeJS.ProcessEnv = process.env): string {
+  const explicit = env['MCP_DEPLOYMENT'] ? sanitizeToken(env['MCP_DEPLOYMENT']) : undefined;
+  if (explicit) return explicit;
   return env['VERCEL'] ? 'vercel' : 'self';
 }
 
