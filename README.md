@@ -166,6 +166,13 @@ Behaviour worth knowing:
 > `Origin` header (native MCP clients, `curl`, server-to-server) are
 > accepted. Unknown origins receive **HTTP 403**.
 
+### Server metadata and instructions
+
+* **Identity** (`initialize` result / `_meta["io.modelcontextprotocol/serverInfo"]`): `title` "Open Archieven", `description`, `websiteUrl` and two `icons` (SVG logo, 180×180 PNG). The generated tools carry the same `icons`; `view_transcription` has none, because the ext-apps 2.0 `registerAppTool` config has no `icons` field.
+* **Instructions** (`initialize.instructions` and `server/discover.instructions`): which tool to start with, how the tools combine, cite each record by its URL (or `/md` / the record resource), `lang` and pagination, never invent data, answer in the user's language. Edit `INSTRUCTIONS` in `server.ts`.
+* **Annotations**: every tool is `readOnlyHint`, `idempotentHint` and `openWorldHint`, not `destructiveHint`.
+* **Cache hints** (2026-07-28): `server/discover`, `tools/list`, `prompts/list`, `resources/list` and `resources/templates/list` answer with `ttlMs` 86 400 000 (one day) and `cacheScope: "public"`; the lists only change with a release.
+
 ### HTTP JSON
 
 ```text

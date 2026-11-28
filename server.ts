@@ -507,10 +507,12 @@ function registerViewer(server: McpServer, ctx?: TelemetryContext): void {
           .optional()
           .describe('Optional term to highlight in the transcription text.'),
       }),
+      // No icons here: McpUiAppToolConfig (ext-apps 2.0) has no icons field.
       annotations: {
         title: titleFor('view_transcription'),
         readOnlyHint: true,
         destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: true,
       },
       _meta: { ui: { resourceUri: VIEWER_URI } },
@@ -586,19 +588,60 @@ function registerViewer(server: McpServer, ctx?: TelemetryContext): void {
   );
 }
 
+// ─── Server identity, instructions, cache hints ───────────────────────────────
+
+const ICONS = [
+  { src: 'https://www.openarchieven.nl/img/logo.svg', mimeType: 'image/svg+xml', sizes: ['any'] },
+  { src: 'https://www.openarchieven.nl/assets/img/apple-touch-icon.png', mimeType: 'image/png', sizes: ['180x180'] },
+];
+
+const SERVER_INFO = {
+  name: 'openarchieven',
+  title: 'Open Archieven',
+  version: pkg.version,
+  description:
+    'Genealogical records (births, marriages, deaths, population registers and more) and ' +
+    'full-text page transcriptions from Dutch and Belgian archives, via the Open Archives API.',
+  websiteUrl: 'https://www.openarchieven.nl/',
+  icons: ICONS,
+};
+
+/** Sent in initialize (legacy) and server/discover (2026-07-28). */
+const INSTRUCTIONS = [
+  'Open Archieven (Open Archives) indexes historical person records from Dutch, Belgian and other archives.',
+  'Workflow: start with search_records (a name, optionally with archive_code, eventplace, sourcetype or a year); ' +
+    'open a hit with show_record (archive + identifier) for all persons, events and the source; use ' +
+    'get_births / get_deaths / get_marriages for civil-registry events in a place and year, and match_record to ' +
+    'find a person by name and birth year. Statistics tools (get_archives, get_record_stats, get_family_name_stats, ' +
+    'get_breakdown, ...) describe the collections. For handwritten documents use search_transcriptions, then ' +
+    'show_transcription or view_transcription (interactive IIIF viewer).',
+  'Results are historical source records: report only what the records say, never invent persons, dates or ' +
+    'relations, and say when nothing was found.',
+  'Cite every record with its URL (https://www.openarchieven.nl/{archive}:{identifier}); a Markdown version is at ' +
+    'that URL + /md, and as the resource openarchieven://record/{archive}/{identifier}.',
+  'Many tools accept lang (nl, en, de, fr) for labels; paginate with start and number_show.',
+  'Answer in the language of the user.',
+].join('\n\n');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** ttlMs / cacheScope hints (2026-07-28): the lists change only on a new release. */
+const CACHE_HINTS = {
+  'server/discover': { ttlMs: DAY_MS, cacheScope: 'public' as const },
+  'tools/list': { ttlMs: DAY_MS, cacheScope: 'public' as const },
+  'prompts/list': { ttlMs: DAY_MS, cacheScope: 'public' as const },
+  'resources/list': { ttlMs: DAY_MS, cacheScope: 'public' as const },
+  'resources/templates/list': { ttlMs: DAY_MS, cacheScope: 'public' as const },
+};
+
 // ─── MCP Server factory ───────────────────────────────────────────────────────
 
 function createMcpServer(ctx?: TelemetryContext): McpServer {
-  const server = new McpServer(
-    {
-      name: 'openarchieven',
-      version: '1.3.0',
-    },
-    {
-      // Stateless: the server can never push list_changed notifications.
-      capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
-    },
-  );
+  const server = new McpServer(SERVER_INFO, {
+    // Stateless: the server can never push list_changed notifications.
+    capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+    instructions: INSTRUCTIONS,
+    cacheHints: CACHE_HINTS,
+  });
 
   const registerTool = (name: string, tool: ToolDef) => {
     const shape = buildZodShape(tool.params);
@@ -609,10 +652,12 @@ function createMcpServer(ctx?: TelemetryContext): McpServer {
         title,
         description: tool.description,
         inputSchema: z.object(shape),
+        icons: ICONS,
         annotations: {
           title, // legacy ToolAnnotations.title, for hosts that read the label from annotations
           readOnlyHint: true,
           destructiveHint: false,
+          idempotentHint: true,
           openWorldHint: true,
         },
       },
