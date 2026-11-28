@@ -230,7 +230,7 @@ If Redis is unavailable:
 
 ## Rate Limiting
 
-The upstream API enforces **4 requests per second per IP**. The server queues all upstream calls through a token-bucket rate limiter (configurable via `RATE_LIMIT_RPS`).
+The upstream API enforces **4 requests per second per IP**. The server queues all upstream calls (cache hits skip the queue) through one process-wide rate limiter, `RATE_LIMIT_RPS` (default `4`). The hosted endpoint runs from IP addresses the API exempts from its throttle and uses `RATE_LIMIT_RPS=20`, so one busy caller does not stall the others; a JSON-RPC request gives up after 30 seconds.
 
 ---
 
@@ -389,7 +389,7 @@ Server binds to `http://$HOST:$PORT` (default `http://0.0.0.0:3001`).
 
 ## Hosted endpoint (systemd)
 
-`mcp.openarchieven.nl` runs from [`start.sh`](start.sh) (regenerates `generated/tools.json` and `dist/viewer.html`, then starts the server with `HOST=127.0.0.1` and `MCP_DEPLOYMENT=hosted`) as the systemd unit `openarchieven-mcp` behind an Apache reverse proxy. SSE (`/events/`) needs response buffering off, e.g. for Apache:
+`mcp.openarchieven.nl` runs from [`start.sh`](start.sh) (regenerates `generated/tools.json` and `dist/viewer.html`, then starts the server with `HOST=127.0.0.1`, `MCP_DEPLOYMENT=hosted` and `RATE_LIMIT_RPS=20`) as the systemd unit `openarchieven-mcp` behind an Apache reverse proxy. SSE (`/events/`) needs response buffering off, e.g. for Apache:
 
 ```apache
 SetEnvIf Request_URI "^/events/" no-gzip=1

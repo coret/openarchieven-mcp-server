@@ -8,6 +8,9 @@ export PORT=3001
 export HOST=127.0.0.1
 # Deployment tag in the upstream User-Agent (host=hosted) and in the logs.
 export MCP_DEPLOYMENT=hosted
+# The Open Archives API exempts this server's IPs from its throttle (IPS_NO_THROTTLE);
+# the self-imposed upstream queue can be wider than the default 4/s for self-hosters.
+export RATE_LIMIT_RPS=20
 export LOG_LEVEL=info
 # export ALLOWED_ORIGINS=
 # export REDIS_URL=redis://localhost:6379/5
