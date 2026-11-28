@@ -26,6 +26,8 @@ import { Redis } from 'ioredis';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   McpServer,
+  ResourceNotFoundError,
+  ResourceTemplate,
   WebStandardStreamableHTTPServerTransport,
   createMcpHandler,
   fromJsonSchema,
@@ -589,6 +591,123 @@ function registerViewer(server: McpServer, ctx?: TelemetryContext): void {
   );
 }
 
+// ─── Records as resources ─────────────────────────────────────────────────────
+//
+// openarchieven://record/{archive}/{identifier} reads the Markdown rendering of a
+// record (https://www.openarchieven.nl/{archive}:{identifier}/md), so a client can
+// attach a record as context. Search-style tools add resource_link blocks to it.
+
+const RECORD_TEMPLATE = 'openarchieven://record/{archive}/{identifier}';
+const RECORD_SITE = process.env['RECORD_SITE'] ?? 'https://www.openarchieven.nl';
+const ARCHIVE_RE = /^[a-z]{3}$/;
+const IDENTIFIER_RE = /^[0-9A-Za-z][0-9A-Za-z-]{7,63}$/;
+const MAX_RECORD_LINKS = 10;
+const RECORD_LINK_TOOLS = new Set(['search_records', 'match_record', 'get_births', 'get_deaths', 'get_marriages']);
+
+function recordUri(archive: string, identifier: string): string {
+  return `openarchieven://record/${archive}/${identifier}`;
+}
+
+async function readRecordMarkdown(archive: string, identifier: string, ctx?: TelemetryContext): Promise<string | null> {
+  const key = `mcp:md:${archive}:${identifier}`;
+  const cached = await cacheGet(key);
+  if (typeof cached === 'string') return cached;
+  await rateLimiter.acquire();
+  const res = await axios.get<string>(`${RECORD_SITE}/${archive}:${encodeURIComponent(identifier)}/md`, {
+    responseType: 'text',
+    headers: {
+      Accept: 'text/markdown',
+      'User-Agent': upstreamUserAgent(UA_PRODUCT, UA_HOMEPAGE, 'record_resource', ctx, HOST),
+    },
+    timeout: 15_000,
+    validateStatus: () => true,
+  });
+  // Unknown records are 404/410; an unknown archive code answers 200 with HTML.
+  const type = String(res.headers['content-type'] ?? '');
+  if (res.status !== 200 || !type.startsWith('text/markdown')) return null;
+  await cacheSet(key, res.data, 'show_record');
+  return res.data;
+}
+
+/** Archive codes for completion, from get_archives (cached for a week upstream). */
+async function archiveCodes(ctx?: TelemetryContext): Promise<string[]> {
+  const tool = TOOL_MAP.get('get_archives');
+  if (!tool) return [];
+  try {
+    const list = (await callUpstream(tool, {}, ctx)) as Array<{ archive_code?: unknown }>;
+    return list.map((a) => a.archive_code).filter((c): c is string => typeof c === 'string');
+  } catch {
+    return [];
+  }
+}
+
+async function completeArchive(value: string, ctx?: TelemetryContext): Promise<string[]> {
+  const v = value.toLowerCase();
+  return (await archiveCodes(ctx)).filter((c) => c.startsWith(v)).sort();
+}
+
+/** resource_link blocks for the first records in a search-style result. */
+function recordLinks(result: unknown): Array<Record<string, unknown>> {
+  const docs = ((result as { response?: { docs?: unknown } })?.response?.docs ?? []) as Array<Record<string, unknown>>;
+  const links: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
+  for (const d of Array.isArray(docs) ? docs : []) {
+    const archive = d['archive_code'];
+    const identifier = d['identifier'];
+    if (typeof archive !== 'string' || typeof identifier !== 'string') continue;
+    if (!ARCHIVE_RE.test(archive) || !IDENTIFIER_RE.test(identifier)) continue;
+    const uri = recordUri(archive, identifier);
+    if (seen.has(uri)) continue;
+    seen.add(uri);
+    const place = Array.isArray(d['eventplace']) ? (d['eventplace'] as unknown[]).join(', ') : d['eventplace'];
+    const date = d['eventdate'] as { year?: unknown } | string | null | undefined;
+    const year = typeof date === 'object' && date ? date.year : date;
+    const what = [d['eventtype'], year, place].filter((x) => x !== null && x !== undefined && x !== '').join(', ');
+    links.push({
+      type: 'resource_link',
+      uri,
+      name: `${archive}:${identifier}`,
+      title: [d['personname'], what ? `(${what})` : ''].filter(Boolean).join(' '),
+      description: `Record on Open Archieven: ${RECORD_SITE}/${archive}:${identifier}`,
+      mimeType: 'text/markdown',
+    });
+    if (links.length >= MAX_RECORD_LINKS) break;
+  }
+  return links;
+}
+
+function registerRecordResources(server: McpServer, ctx?: TelemetryContext): void {
+  server.registerResource(
+    'record',
+    new ResourceTemplate(RECORD_TEMPLATE, {
+      list: undefined, // millions of records: no listing, use the search tools
+      complete: { archive: (value: string) => completeArchive(value, ctx) },
+    }),
+    {
+      title: 'Open Archieven record',
+      description:
+        'A historical person record (persons, event, source) as Markdown. archive is the 3-letter archive ' +
+        'code, identifier the record GUID, as returned by search_records / show_record.',
+      mimeType: 'text/markdown',
+      icons: ICONS,
+    },
+    async (uri: URL, vars: Record<string, string | string[]>) => {
+      const archive = String(vars['archive'] ?? '').toLowerCase();
+      const identifier = String(vars['identifier'] ?? '');
+      const t0 = Date.now();
+      const md = ARCHIVE_RE.test(archive) && IDENTIFIER_RE.test(identifier)
+        ? await readRecordMarkdown(archive, identifier, ctx)
+        : null;
+      log.info(
+        { resource: 'record', archive, client: ctx?.client, ok: md !== null, ms: Date.now() - t0 },
+        'resource read',
+      );
+      if (md === null) throw new ResourceNotFoundError(uri.href, `Record not found: ${archive}:${identifier}`);
+      return { contents: [{ uri: uri.href, mimeType: 'text/markdown', text: md }] };
+    },
+  );
+}
+
 // ─── Server identity, instructions, cache hints ───────────────────────────────
 
 const ICONS = [
@@ -672,7 +791,10 @@ function createMcpServer(ctx?: TelemetryContext): McpServer {
           call.done();
           return {
             // Text for every client; structuredContent where an outputSchema is declared.
-            content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
+            content: [
+              { type: 'text' as const, text: JSON.stringify(result, null, 2) },
+              ...(RECORD_LINK_TOOLS.has(name) ? recordLinks(result) : []),
+            ] as never,
             ...(tool.outputSchema ? { structuredContent: result as Record<string, unknown> } : {}),
           };
         } catch (err) {
@@ -690,6 +812,7 @@ function createMcpServer(ctx?: TelemetryContext): McpServer {
   for (const tool of TOOLS) registerTool(tool.name, tool);
 
   registerViewer(server, ctx);
+  registerRecordResources(server, ctx);
 
   return server;
 }

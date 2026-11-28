@@ -186,6 +186,12 @@ Observations on the API spec, found by that check (to be fixed in the Open Archi
 
 Tools with an `outputSchema`: `show_record`, `get_family_name_stats`, `get_profession_stats`, `get_breakdown`, `get_census_data`, `search_transcriptions`, `browse_transcriptions`, `show_transcription` (and `view_transcription`, which always returned `structuredContent` for its viewer).
 
+### Records as resources
+
+* **Resource template** `openarchieven://record/{archive}/{identifier}` (`text/markdown`): `resources/read` returns the Markdown rendering of a record (`https://www.openarchieven.nl/{archive}:{identifier}/md`: persons, event, source, link), cached in Redis like `show_record`. Unknown records (and malformed archive codes or identifiers) give `-32602` (resource not found). There is no `resources/list` entry for records: use the search tools.
+* **Completion** (`completion/complete`, `ref/resource`): the `archive` variable completes to the 3-letter archive codes of `get_archives`.
+* **Resource links**: `search_records`, `match_record`, `get_births`, `get_deaths` and `get_marriages` append up to 10 `resource_link` blocks (one per record, with a readable title) after the JSON text, so a client can open or attach the records.
+
 ### HTTP JSON
 
 ```text
