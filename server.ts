@@ -49,6 +49,7 @@ import {
   secondsUntilUtcMidnight,
 } from './cache-ttl.js';
 import { findUntitledTools, titleFor } from './tool-titles.js';
+import { registerPrompts } from './prompts.js';
 import {
   cacheOutcome,
   classifyClient,
@@ -758,7 +759,11 @@ const CACHE_HINTS = {
 function createMcpServer(ctx?: TelemetryContext): McpServer {
   const server = new McpServer(SERVER_INFO, {
     // Stateless: the server can never push list_changed notifications.
-    capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+    capabilities: {
+      tools: { listChanged: false },
+      resources: { listChanged: false },
+      prompts: { listChanged: false },
+    },
     instructions: INSTRUCTIONS,
     cacheHints: CACHE_HINTS,
   });
@@ -813,6 +818,7 @@ function createMcpServer(ctx?: TelemetryContext): McpServer {
 
   registerViewer(server, ctx);
   registerRecordResources(server, ctx);
+  registerPrompts(server, (value) => completeArchive(value, ctx), ICONS);
 
   return server;
 }

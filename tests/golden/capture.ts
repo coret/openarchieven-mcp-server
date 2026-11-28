@@ -123,7 +123,22 @@ async function main() {
     const r = await rpc(url, version, 'tools/call', { name: t.name, arguments: args });
     calls[t.name as string] = r.json['error'] ? { error: r.json['error']['code'] } : summarize(r.json['result']);
   }
-  const doc = { url, version, capturedAt: new Date().toISOString(), tools, calls };
+  const prompts = (await rpc(url, version, 'prompts/list')).json['result']?.['prompts'] ?? null;
+  const templates = (await rpc(url, version, 'resources/templates/list')).json['result']?.['resourceTemplates'] ?? null;
+  const doc = {
+    url,
+    version,
+    capturedAt: new Date().toISOString(),
+    tools,
+    calls,
+    prompts: Array.isArray(prompts)
+      ? prompts.map((p: Record<string, any>) => ({
+          name: p['name'],
+          arguments: (p['arguments'] ?? []).map((a: Record<string, any>) => `${a['name']}${a['required'] ? '*' : ''}`),
+        }))
+      : null,
+    resourceTemplates: Array.isArray(templates) ? templates.map((t: Record<string, any>) => t['uriTemplate']) : null,
+  };
   fs.writeFileSync(out, JSON.stringify(doc, null, 2) + '\n');
   console.log(`wrote ${out}: ${tools.length} tools`);
 }

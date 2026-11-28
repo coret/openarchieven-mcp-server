@@ -192,6 +192,18 @@ Tools with an `outputSchema`: `show_record`, `get_family_name_stats`, `get_profe
 * **Completion** (`completion/complete`, `ref/resource`): the `archive` variable completes to the 3-letter archive codes of `get_archives`.
 * **Resource links**: `search_records`, `match_record`, `get_births`, `get_deaths` and `get_marriages` append up to 10 `resource_link` blocks (one per record, with a readable title) after the JSON text, so a client can open or attach the records.
 
+### Prompts
+
+Guided research workflows (`prompts/list`, `prompts/get`; [`prompts.ts`](prompts.ts)). Arguments are strings; `archive_code` completes to the archive codes.
+
+| Prompt | Arguments (* required) | Workflow |
+| --- | --- | --- |
+| `research_ancestor` | `name`*, `place`, `period`, `archive_code` | search_records → show_record → births / marriages / deaths and match_record → timeline with record URLs |
+| `search_transcriptions_topic` | `topic`*, `archive_code`, `period` | search_transcriptions → show_transcription → view_transcription, with an HTR-reliability caveat |
+| `surname_analysis` | `surname`*, `place` | search_records, get_breakdown (place, year, sourcetype), get_family_name_stats, get_profession_stats |
+
+Each prompt tells the model to report only what the records say, cite record URLs and answer in the user's language.
+
 ### HTTP JSON
 
 ```text
@@ -323,7 +335,8 @@ Limits:
 generate.ts
 server.ts
 client-tag.ts      client classification + tagged upstream User-Agent
-tests/golden/      capture.ts: structural snapshot of tools/list + one call per tool
+tests/golden/      capture.ts: structural snapshot of tools, prompts, templates + one call per tool
+prompts.ts         MCP prompts (research workflows)
 tsconfig.json
 package.json
 .env.example
