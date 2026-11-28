@@ -17,6 +17,9 @@ logs/
 # TypeScript cache
 *.tsbuildinfo
 
+# Local LLM example (not part of the deployed server)
+examples/local-qwen/
+
 # OS
 .DS_Store
 Thumbs.db

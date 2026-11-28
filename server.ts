@@ -691,6 +691,12 @@ app.get('/.well-known/mcp.json',             serveWellKnown('mcp-server-card.jso
 app.get('/.well-known/agent-card.json',      serveWellKnown('agent-card.json'));
 app.get('/.well-known/agent.json',           serveWellKnown('agent-card.json'));
 
+// llms.txt (llmstxt.org) lives on the website, which generates it from this server's
+// agent card and generated/tools.json; redirect so agents that probe this host find it.
+for (const file of ['llms.txt', 'llms-full.txt', 'llms-nl.txt']) {
+  app.get(`/${file}`, (_req, res) => res.redirect(302, `https://www.openarchieven.nl/${file}`));
+}
+
 // ── Health ────────────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => {
   res.json({

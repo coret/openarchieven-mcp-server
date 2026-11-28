@@ -186,6 +186,12 @@ GET /.well-known/agent.json             ← alias of the agent card
 
 Edit `well-known/mcp-server-card.json` and `well-known/agent-card.json` directly — no restart required (files are read on each request). Responses are sent with `Content-Type: application/json; charset=utf-8` and `Cache-Control: public, max-age=3600`.
 
+### llms.txt
+
+The website publishes an [llms.txt](https://llmstxt.org/) at <https://www.openarchieven.nl/llms.txt> (also [`llms-full.txt`](https://www.openarchieven.nl/llms-full.txt) with every tool parameter and the FAQ answers, and a Dutch [`llms-nl.txt`](https://www.openarchieven.nl/llms-nl.txt)). Its tool list is generated from `well-known/agent-card.json` (names and short descriptions) and `generated/tools.json` (parameters), so it stays in sync with this server: keep the agent-card skills complete when you add a tool. This server answers `GET /llms.txt` (and the two variants) with a `302` to the website.
+
+Every record is also available as Markdown at `https://www.openarchieven.nl/{archive}:{identifier}/md` (API: `/1.1/records/show.md`), which is handy for citing a record in an answer.
+
 ---
 
 ## Pagination
