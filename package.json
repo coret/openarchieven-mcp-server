@@ -10,7 +10,9 @@
     "start": "tsx server.ts",
     "build": "tsc",
     "test": "node --import tsx --test tests/*.test.ts",
-    "build:viewer": "vite build"
+    "build:viewer": "vite build",
+    "check:output-schema": "tsx tests/output-schema.check.ts",
+    "golden": "tsx tests/golden/capture.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.4.0",

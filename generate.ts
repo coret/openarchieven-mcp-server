@@ -39,7 +39,31 @@ export interface ToolDef {
   /** Parameters that support pagination via `start` offset */
   pageable: boolean;
   params: ParamDef[];
+  /**
+   * JSON Schema (2020-12) of the 200 response, derived from the OpenAPI spec and
+   * relaxed (see relaxSchema); only for object-typed responses. Absent when the
+   * response is an array or the tool is listed in NO_OUTPUT_SCHEMA.
+   */
+  outputSchema?: Record<string, unknown>;
 }
+
+/**
+ * Tools whose real responses do not (yet) conform to the OpenAPI response schema.
+ * The SDK validates structuredContent against outputSchema at runtime, so an
+ * outputSchema that the API does not honour would turn successful calls into
+ * errors. Found by tests/output-schema.check.ts; fix the spec, then remove here.
+ */
+export const NO_OUTPUT_SCHEMA = new Set<string>([
+  // SearchDoc.eventplace is documented as a string, the API returns an array of
+  // strings (or null): search, match and the births/deaths/marriages tools.
+  'search_records',
+  'match_record',
+  'get_births',
+  'get_deaths',
+  'get_marriages',
+  // response.firstnames is documented as an object; an empty result is [] (PHP).
+  'get_first_name_stats',
+]);
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -68,6 +92,72 @@ function mapType(schema: Record<string, unknown>): ParamDef['type'] {
   if (t === 'number') return 'number';
   if (t === 'boolean') return 'boolean';
   return 'string';
+}
+
+/** Resolve local $refs (#/components/schemas/X) into a self-contained schema. */
+function deref(
+  node: unknown,
+  schemas: Record<string, unknown>,
+  seen: Set<string> = new Set(),
+): unknown {
+  if (Array.isArray(node)) return node.map((n) => deref(n, schemas, seen));
+  if (!node || typeof node !== 'object') return node;
+  const obj = node as Record<string, unknown>;
+  const ref = obj['$ref'];
+  if (typeof ref === 'string' && ref.startsWith('#/components/schemas/')) {
+    const name = ref.slice('#/components/schemas/'.length);
+    if (seen.has(name)) return {}; // recursive schema: accept anything below this point
+    const target = schemas[name];
+    if (!target) return {};
+    const { $ref: _ignored, ...rest } = obj;
+    return { ...(deref(target, schemas, new Set([...seen, name])) as object), ...rest };
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) out[k] = deref(v, schemas, seen);
+  return out;
+}
+
+/**
+ * Make a documentation schema safe as a runtime contract: drop `required`, `enum`,
+ * `format`, `pattern`, length/size limits and examples, and allow extra
+ * properties, so that a field the API leaves out or adds does not fail the call.
+ * Types stay, so the schema still tells a client what shape to expect.
+ */
+const DROP = new Set([
+  'required', 'enum', 'const', 'format', 'pattern', 'minLength', 'maxLength',
+  'minItems', 'maxItems', 'minimum', 'maximum', 'example', 'examples', 'additionalProperties',
+]);
+function relaxSchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(relaxSchema);
+  if (!node || typeof node !== 'object') return node;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+    if (DROP.has(k)) continue;
+    // A relaxed value may match several branches; oneOf would then reject it.
+    if (k === 'oneOf') {
+      out['anyOf'] = relaxSchema(v);
+      continue;
+    }
+    // `properties` maps names to schemas: relax the values, keep the keys.
+    if (k === 'properties' && v && typeof v === 'object') {
+      out[k] = Object.fromEntries(Object.entries(v as object).map(([pk, pv]) => [pk, relaxSchema(pv)]));
+      continue;
+    }
+    out[k] = relaxSchema(v);
+  }
+  return out;
+}
+
+function outputSchemaFor(op: Record<string, unknown>, spec: Record<string, unknown>): Record<string, unknown> | undefined {
+  const responses = op['responses'] as Record<string, Record<string, unknown>> | undefined;
+  const content = responses?.['200']?.['content'] as Record<string, { schema?: unknown }> | undefined;
+  const schema = content?.['application/json']?.schema;
+  if (!schema) return undefined;
+  const schemas = ((spec['components'] as Record<string, unknown> | undefined)?.['schemas'] ?? {}) as Record<string, unknown>;
+  const resolved = relaxSchema(deref(schema, schemas)) as Record<string, unknown>;
+  // MCP (2025-11-25 and the legacy clients we serve) wants an object-typed output schema.
+  if (resolved['type'] !== 'object') return undefined;
+  return { $schema: 'https://json-schema.org/draft/2020-12/schema', ...resolved };
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
@@ -116,13 +206,16 @@ async function main() {
       .filter(Boolean)
       .join('\n\n');
 
+    const name = toSnakeCase(operationId);
+    const outputSchema = NO_OUTPUT_SCHEMA.has(name) ? undefined : outputSchemaFor(op, spec);
     tools.push({
-      name: toSnakeCase(operationId),
+      name,
       description: descText,
       endpoint,
       method: 'GET',
       pageable: params.some((p) => p.name === 'start'),
       params,
+      ...(outputSchema ? { outputSchema } : {}),
     });
   }
 
@@ -132,7 +225,7 @@ async function main() {
   fs.writeFileSync(path.join(outDir, 'tools.json'), JSON.stringify(tools, null, 2));
   fs.writeFileSync(path.join(outDir, 'spec.json'), JSON.stringify(spec, null, 2));
 
-  console.log(`Generated ${tools.length} tools`);
+  console.log(`Generated ${tools.length} tools (${tools.filter((t) => t.outputSchema).length} with outputSchema)`);
   console.log('Output: generated/tools.json, generated/spec.json');
 }
 

@@ -28,6 +28,7 @@ import {
   McpServer,
   WebStandardStreamableHTTPServerTransport,
   createMcpHandler,
+  fromJsonSchema,
   isLegacyRequest,
   type McpHandlerRequestOptions,
 } from '@modelcontextprotocol/server';
@@ -652,6 +653,9 @@ function createMcpServer(ctx?: TelemetryContext): McpServer {
         title,
         description: tool.description,
         inputSchema: z.object(shape),
+        // Derived from openapi.yaml by generate.ts and checked against live responses
+        // (tests/output-schema.check.ts); the SDK validates structuredContent against it.
+        ...(tool.outputSchema ? { outputSchema: fromJsonSchema(tool.outputSchema as never) } : {}),
         icons: ICONS,
         annotations: {
           title, // legacy ToolAnnotations.title, for hosts that read the label from annotations
@@ -667,7 +671,9 @@ function createMcpServer(ctx?: TelemetryContext): McpServer {
           const result = await callUpstream(tool, args as Record<string, unknown>, call.ctx);
           call.done();
           return {
+            // Text for every client; structuredContent where an outputSchema is declared.
             content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
+            ...(tool.outputSchema ? { structuredContent: result as Record<string, unknown> } : {}),
           };
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);

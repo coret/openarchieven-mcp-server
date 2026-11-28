@@ -173,6 +173,19 @@ Behaviour worth knowing:
 * **Annotations**: every tool is `readOnlyHint`, `idempotentHint` and `openWorldHint`, not `destructiveHint`.
 * **Cache hints** (2026-07-28): `server/discover`, `tools/list`, `prompts/list`, `resources/list` and `resources/templates/list` answer with `ttlMs` 86 400 000 (one day) and `cacheScope: "public"`; the lists only change with a release.
 
+### Structured output (`outputSchema` / `structuredContent`)
+
+`generate.ts` derives an `outputSchema` (JSON Schema 2020-12) from each endpoint's 200 response in `openapi.yaml`, with `$ref`s resolved. The schema is **relaxed** so that it describes shape without becoming brittle: `required`, `enum`, `format`, `pattern`, size limits and `additionalProperties` are dropped and `oneOf` becomes `anyOf`. Only object-typed responses get one (the 9 array responses, e.g. `get_archives`, do not). Tools with an `outputSchema` return the JSON both as text and as `structuredContent`; the SDK validates the latter.
+
+`npm run check:output-schema` calls the live API for every such tool (several argument sets each) and validates the responses. Tools whose responses do not match the documented schema are listed in `NO_OUTPUT_SCHEMA` in `generate.ts`.
+
+Observations on the API spec, found by that check (to be fixed in the Open Archives `openapi.yaml`, after which the tools can get an `outputSchema`):
+
+* `SearchDoc.eventplace` is documented as a string, but the API returns an **array of strings** or `null` (`search_records`, `match_record`, `get_births`, `get_deaths`, `get_marriages`).
+* `FirstNamesResponse.response.firstnames` is documented as an object, but an empty result is `[]`, PHP's encoding of an empty associative array (`get_first_name_stats`).
+
+Tools with an `outputSchema`: `show_record`, `get_family_name_stats`, `get_profession_stats`, `get_breakdown`, `get_census_data`, `search_transcriptions`, `browse_transcriptions`, `show_transcription` (and `view_transcription`, which always returned `structuredContent` for its viewer).
+
 ### HTTP JSON
 
 ```text

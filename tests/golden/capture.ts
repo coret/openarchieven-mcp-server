@@ -11,6 +11,7 @@
  * stays stable while the archive data changes.
  */
 import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 export const EXAMPLES: Record<string, Record<string, unknown>> = {
   search_records: { name: 'Coret', number_show: 3 },
@@ -127,7 +128,10 @@ async function main() {
   console.log(`wrote ${out}: ${tools.length} tools`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+// Run only as a script, not when another check imports EXAMPLES.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
