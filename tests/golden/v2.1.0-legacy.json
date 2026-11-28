@@ -1,0 +1,722 @@
+{
+  "url": "http://127.0.0.1:3001/",
+  "version": "2025-11-25",
+  "capturedAt": "2026-11-28T15:22:02.526Z",
+  "tools": [
+    {
+      "name": "search_records",
+      "title": "Search Records",
+      "annotations": {
+        "title": "Search Records",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "archive_code",
+        "birthplace",
+        "country_code",
+        "eventplace",
+        "lang",
+        "name",
+        "not_archive",
+        "number_show",
+        "relationtype",
+        "sort",
+        "sourcetype",
+        "start"
+      ],
+      "required": [
+        "name"
+      ],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "show_record",
+      "title": "Show Record",
+      "annotations": {
+        "title": "Show Record",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "archive",
+        "identifier",
+        "lang"
+      ],
+      "required": [
+        "archive",
+        "identifier"
+      ],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "match_record",
+      "title": "Match Record",
+      "annotations": {
+        "title": "Match Record",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "birthyear",
+        "lang",
+        "name"
+      ],
+      "required": [
+        "birthyear",
+        "name"
+      ],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "get_births_years_ago",
+      "title": "Births N Years Ago",
+      "annotations": {
+        "title": "Births N Years Ago",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "number_show",
+        "years"
+      ],
+      "required": [
+        "years"
+      ],
+      "hasOutputSchema": false,
+      "uiResource": null
+    },
+    {
+      "name": "get_births",
+      "title": "Find Births",
+      "annotations": {
+        "title": "Find Births",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "eventplace",
+        "eventprovince",
+        "eventyear",
+        "name",
+        "number_show",
+        "start"
+      ],
+      "required": [
+        "name"
+      ],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "get_deaths",
+      "title": "Find Deaths",
+      "annotations": {
+        "title": "Find Deaths",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "eventplace",
+        "eventyear",
+        "name",
+        "number_show",
+        "start"
+      ],
+      "required": [
+        "name"
+      ],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "get_marriages",
+      "title": "Find Marriages",
+      "annotations": {
+        "title": "Find Marriages",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "eventplace",
+        "eventyear",
+        "name1",
+        "name2",
+        "number_show",
+        "start"
+      ],
+      "required": [
+        "name1",
+        "name2"
+      ],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "get_archives",
+      "title": "List Archives",
+      "annotations": {
+        "title": "List Archives",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [],
+      "required": [],
+      "hasOutputSchema": false,
+      "uiResource": null
+    },
+    {
+      "name": "get_record_stats",
+      "title": "Record Stats",
+      "annotations": {
+        "title": "Record Stats",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "archive_code"
+      ],
+      "required": [],
+      "hasOutputSchema": false,
+      "uiResource": null
+    },
+    {
+      "name": "get_source_type_stats",
+      "title": "Source-Type Stats",
+      "annotations": {
+        "title": "Source-Type Stats",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "archive_code"
+      ],
+      "required": [],
+      "hasOutputSchema": false,
+      "uiResource": null
+    },
+    {
+      "name": "get_event_type_stats",
+      "title": "Event-Type Stats",
+      "annotations": {
+        "title": "Event-Type Stats",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "archive_code"
+      ],
+      "required": [],
+      "hasOutputSchema": false,
+      "uiResource": null
+    },
+    {
+      "name": "get_comment_stats",
+      "title": "Comment Stats",
+      "annotations": {
+        "title": "Comment Stats",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "archive_code"
+      ],
+      "required": [],
+      "hasOutputSchema": false,
+      "uiResource": null
+    },
+    {
+      "name": "get_family_name_stats",
+      "title": "Family-Name Stats",
+      "annotations": {
+        "title": "Family-Name Stats",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "eventplace",
+        "eventtype",
+        "eventyearend",
+        "eventyearstart",
+        "lang",
+        "number_show"
+      ],
+      "required": [],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "get_profession_stats",
+      "title": "Profession Stats",
+      "annotations": {
+        "title": "Profession Stats",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "eventplace",
+        "eventyearend",
+        "eventyearstart",
+        "lang",
+        "number_show"
+      ],
+      "required": [],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "get_breakdown",
+      "title": "Breakdown Stats",
+      "annotations": {
+        "title": "Breakdown Stats",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "archive_code",
+        "eventplace",
+        "eventtype",
+        "group_by",
+        "lang",
+        "min_count",
+        "number_show",
+        "sort",
+        "sourcetype",
+        "year_end",
+        "year_start"
+      ],
+      "required": [
+        "group_by"
+      ],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "get_historical_weather",
+      "title": "Historical Weather",
+      "annotations": {
+        "title": "Historical Weather",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "date",
+        "lang",
+        "latitude",
+        "longitude"
+      ],
+      "required": [
+        "date",
+        "latitude",
+        "longitude"
+      ],
+      "hasOutputSchema": false,
+      "uiResource": null
+    },
+    {
+      "name": "get_census_data",
+      "title": "Census Data (1795–1899)",
+      "annotations": {
+        "title": "Census Data (1795–1899)",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "gg_uri",
+        "place",
+        "province",
+        "richness",
+        "year"
+      ],
+      "required": [
+        "year"
+      ],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "search_transcriptions",
+      "title": "Search Transcriptions",
+      "annotations": {
+        "title": "Search Transcriptions",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "archive_code",
+        "archive_number",
+        "inventory_number",
+        "lang",
+        "number_show",
+        "q",
+        "start",
+        "year_end",
+        "year_start"
+      ],
+      "required": [
+        "q"
+      ],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "browse_transcriptions",
+      "title": "Browse Transcriptions",
+      "annotations": {
+        "title": "Browse Transcriptions",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "archive_code",
+        "archive_number",
+        "lang"
+      ],
+      "required": [],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "show_transcription",
+      "title": "Show Transcription",
+      "annotations": {
+        "title": "Show Transcription",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "id",
+        "lang"
+      ],
+      "required": [
+        "id"
+      ],
+      "hasOutputSchema": true,
+      "uiResource": null
+    },
+    {
+      "name": "view_transcription",
+      "title": "View Transcription (IIIF deep-zoom)",
+      "annotations": {
+        "title": "View Transcription (IIIF deep-zoom)",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputProperties": [
+        "highlight_term",
+        "ids"
+      ],
+      "required": [
+        "ids"
+      ],
+      "hasOutputSchema": false,
+      "uiResource": "ui://openarchieven/viewer.html"
+    }
+  ],
+  "calls": {
+    "search_records": {
+      "isError": false,
+      "contentTypes": [
+        "text",
+        "resource_link",
+        "resource_link",
+        "resource_link"
+      ],
+      "payloadKeys": [
+        "query",
+        "response"
+      ],
+      "structuredContent": true
+    },
+    "show_record": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": [
+        "Event",
+        "Person",
+        "RelationEP",
+        "Source"
+      ],
+      "structuredContent": true
+    },
+    "match_record": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": [
+        "query",
+        "response"
+      ],
+      "structuredContent": true
+    },
+    "get_births_years_ago": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": "array(non-empty)",
+      "structuredContent": false
+    },
+    "get_births": {
+      "isError": false,
+      "contentTypes": [
+        "text",
+        "resource_link",
+        "resource_link",
+        "resource_link"
+      ],
+      "payloadKeys": [
+        "query",
+        "response"
+      ],
+      "structuredContent": true
+    },
+    "get_deaths": {
+      "isError": false,
+      "contentTypes": [
+        "text",
+        "resource_link",
+        "resource_link",
+        "resource_link"
+      ],
+      "payloadKeys": [
+        "query",
+        "response"
+      ],
+      "structuredContent": true
+    },
+    "get_marriages": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": [
+        "query",
+        "response"
+      ],
+      "structuredContent": true
+    },
+    "get_archives": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": "array(non-empty)",
+      "structuredContent": false
+    },
+    "get_record_stats": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": "array(non-empty)",
+      "structuredContent": false
+    },
+    "get_source_type_stats": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": "array(non-empty)",
+      "structuredContent": false
+    },
+    "get_event_type_stats": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": "array(non-empty)",
+      "structuredContent": false
+    },
+    "get_comment_stats": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": "array(non-empty)",
+      "structuredContent": false
+    },
+    "get_family_name_stats": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": [
+        "cols",
+        "rows"
+      ],
+      "structuredContent": true
+    },
+    "get_profession_stats": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": [
+        "cols",
+        "rows"
+      ],
+      "structuredContent": true
+    },
+    "get_breakdown": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": [
+        "filters",
+        "group_by",
+        "results",
+        "total_groups",
+        "total_records"
+      ],
+      "structuredContent": true
+    },
+    "get_historical_weather": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": "array(non-empty)",
+      "structuredContent": false
+    },
+    "get_census_data": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": [
+        "census"
+      ],
+      "structuredContent": true
+    },
+    "search_transcriptions": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": [
+        "query",
+        "response"
+      ],
+      "structuredContent": true
+    },
+    "browse_transcriptions": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": [
+        "error_code",
+        "error_description",
+        "request"
+      ],
+      "structuredContent": true
+    },
+    "show_transcription": {
+      "isError": false,
+      "contentTypes": [
+        "text"
+      ],
+      "payloadKeys": [
+        "archive_number",
+        "id",
+        "inventory_number",
+        "page",
+        "project",
+        "source_archive",
+        "source_url",
+        "thumb_url",
+        "transcript",
+        "uri"
+      ],
+      "structuredContent": true
+    },
+    "view_transcription": {
+      "isError": false,
+      "contentTypes": [
+        "text",
+        "image"
+      ],
+      "payloadKeys": "non-json",
+      "structuredContent": true
+    }
+  },
+  "prompts": [
+    {
+      "name": "research_ancestor",
+      "arguments": [
+        "name*",
+        "place",
+        "period",
+        "archive_code"
+      ]
+    },
+    {
+      "name": "search_transcriptions_topic",
+      "arguments": [
+        "topic*",
+        "archive_code",
+        "period"
+      ]
+    },
+    {
+      "name": "surname_analysis",
+      "arguments": [
+        "surname*",
+        "place"
+      ]
+    }
+  ],
+  "resourceTemplates": [
+    "openarchieven://record/{archive}/{identifier}"
+  ]
+}

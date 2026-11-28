@@ -96,6 +96,20 @@ async function main() {
       await validate(show, { archive, identifier, lang: ['nl', 'en', 'de', 'fr'][n++ % 4] });
     }
   }
+  // Search-style tools over all names: eventplace and docs vary most here.
+  const searchVariants: Array<[string, Record<string, unknown>]> = [];
+  NAMES.forEach((name, i) => {
+    const archive = ARCHIVES[i % ARCHIVES.length];
+    searchVariants.push(['search_records', { name, number_show: 50, archive_code: archive, lang: ['nl', 'en'][i % 2] }]);
+    searchVariants.push(['get_births', { name, number_show: 25 }]);
+    searchVariants.push(['get_deaths', { name, number_show: 25, eventplace: ['Amsterdam', 'Leiden', 'Gent', ''][i % 4] }]);
+    searchVariants.push(['match_record', { name: `Jan ${name}`, birthyear: 1800 + (i * 7) % 120 }]);
+    searchVariants.push(['get_marriages', { name1: ['Jan', 'Pieter', 'Klaas', 'Hendrik'][i % 4], name2: name, number_show: 25 }]);
+  });
+  for (const [name, args] of searchVariants) {
+    const tool = byName.get(name);
+    if (tool) await validate(tool, args);
+  }
   for (const [name, variants] of Object.entries(OTHER_VARIANTS)) {
     const tool = byName.get(name);
     if (tool) for (const v of variants) await validate(tool, v);

@@ -2,7 +2,7 @@
 /**
  * Open Archieven MCP Server
  *
- * Exposes all 21 Open Archieven API endpoints (genealogy, statistics, related data,
+ * Exposes the Open Archieven API endpoints (genealogy, statistics, related data,
  * and full-text page transcriptions of historical documents) as MCP tools via
  * multiple transports:
  *   POST /              — MCP JSON-RPC (canonical, Origin-validated)

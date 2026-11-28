@@ -54,19 +54,10 @@ export interface ToolDef {
  * errors. Found by tests/output-schema.check.ts; fix the spec, then remove here.
  */
 export const NO_OUTPUT_SCHEMA = new Set<string>([
-  // SearchDoc.eventplace is documented as a string, the API returns an array of
-  // strings (or null): search, match and the births/deaths/marriages tools.
-  'search_records',
-  'match_record',
-  'get_births',
-  'get_deaths',
-  'get_marriages',
-  // response.firstnames is documented as an object; an empty result is [] (PHP).
-  'get_first_name_stats',
-  // A2ARecord.Person / RelationEP are documented as arrays; a record with a single
-  // person or relation returns an object (XML-to-JSON collapses one element).
-  // Found by tests/output-schema.sample.ts: 76 of 147 sampled records.
-  'show_record',
+  // Empty since 2026-11-28: openapi.yaml and the API were fixed (eventplace is an
+  // array or null, firstnames always an object, Person/RelationEP always arrays,
+  // empty XML elements omitted). Run npm run check:output-schema:sample before
+  // adding a tool here or removing one.
 ]);
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -183,6 +174,11 @@ async function main() {
     if (!op) continue;
 
     const operationId = op['operationId'] as string;
+    // Deprecated endpoints (e.g. getFirstNameStats: no data source) are not exposed as tools.
+    if (op['deprecated'] === true) {
+      console.log(`Skipping deprecated operation: ${operationId}`);
+      continue;
+    }
     const summary = (op['summary'] as string) ?? '';
     const description = (op['description'] as string) ?? '';
     const rawParams = (op['parameters'] as Record<string, unknown>[]) ?? [];

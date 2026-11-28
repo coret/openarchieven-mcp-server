@@ -245,7 +245,7 @@ function applyHostContext(ctx: HostCtx | undefined): void {
 }
 
 // ── MCP Apps wiring ───────────────────────────────────────────────────────────
-const app = new App({ name: 'Open Archieven viewer', version: '2.0.1' });
+const app = new App({ name: 'Open Archieven viewer', version: '2.1.0' });
 
 // Set handlers BEFORE connect() so the initial tool result is not missed.
 app.ontoolresult = (params) => {

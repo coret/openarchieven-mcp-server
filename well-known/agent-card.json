@@ -8,7 +8,7 @@
     "organization": "Coret Genealogy",
     "url": "https://genealogie.coret.org"
   },
-  "version": "2.0.1",
+  "version": "2.1.0",
   "documentationUrl": "https://github.com/coret/openarchieven-mcp-server",
   "capabilities": {
     "streaming": true,
@@ -30,7 +30,6 @@
     { "id": "get_event_type_stats",   "name": "Event-Type Stats",        "description": "Record count per event type.",                                            "tags": ["stats"] },
     { "id": "get_comment_stats",      "name": "Comment Stats",           "description": "Comment count statistics.",                                               "tags": ["stats"] },
     { "id": "get_family_name_stats",  "name": "Family-Name Stats",       "description": "Family name frequency.",                                                  "tags": ["stats", "names"] },
-    { "id": "get_first_name_stats",   "name": "First-Name Stats",        "description": "First name frequency.",                                                   "tags": ["stats", "names"] },
     { "id": "get_profession_stats",   "name": "Profession Stats",        "description": "Profession frequency.",                                                   "tags": ["stats"] },
     { "id": "get_breakdown",          "name": "Breakdown Stats",         "description": "Cross-tabulation: record counts grouped by archive, source type, event type, place or year.", "tags": ["stats"] },
     { "id": "get_historical_weather", "name": "Historical Weather",      "description": "Historical weather from KNMI.",                                           "tags": ["weather"] },
