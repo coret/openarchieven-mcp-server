@@ -265,8 +265,6 @@ What this does **not** measure:
 * With Redis enabled (self-hosted), cache hits produce no upstream request and are not counted. The hosted endpoint runs without Redis, so there every tool call is one upstream request (paginated SSE/stream calls are one request per page).
 * Stateless transport: there is no session id, so calls cannot be grouped into conversations.
 
-The operator's Grafana dashboard built on this is described in [Grafana dashboard](#grafana-dashboard).
-
 ---
 
 # Project Files

@@ -23,3 +23,6 @@ examples/local-qwen/
 # OS
 .DS_Store
 Thumbs.db
+
+# Operator monitoring (Grafana dashboard generator, Alloy/blackbox/Prometheus snippets): local only
+grafana/
