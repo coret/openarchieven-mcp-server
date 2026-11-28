@@ -240,6 +240,33 @@ The upstream API enforces **4 requests per second per IP**. The server queues al
 GET /health
 ```
 
+## Usage telemetry
+
+The hosted endpoint runs on Vercel, so its own request logs are short-lived. Usage is instead measured from the **upstream API access log**: every tool call that reaches `api.openarchieven.nl` carries a tagged User-Agent (since v1.2.0):
+
+```text
+openarchieven-mcp-server/1.2.0 (+https://github.com/coret/openarchieven-mcp-server; tool=search_records; client=claude-ai; host=vercel; via=mcp)
+```
+
+| Field | Values | Source |
+| --- | --- | --- |
+| `tool` | MCP tool name (`view_transcription` is reported as itself, although it calls `/transcriptions/show.json`) | the tool being executed |
+| `client` | `claude-ai`, `claude-code`, `chatgpt`, `mistral`, `copilot`, `cursor`, `vscode`, `mcp-inspector`, `gemini`, `perplexity`, `windsurf`, otherwise the first product token of the caller's User-Agent (e.g. `python-httpx`), or `unknown` | `initialize` `clientInfo`, then the request `Origin`, then its `User-Agent` ([`client-tag.ts`](client-tag.ts)) |
+| `host` | `vercel` or `self` | `VERCEL` environment variable |
+| `via` | `mcp` (JSON-RPC), `http` (`POST /tools/:name`), `sse` (`GET /events/:name`), `stream` (`POST /stream/:name`) | the route |
+
+Tokens are restricted to `[a-z0-9._-]{1,32}`: the tag never carries IP addresses, tool arguments or free text. Requests to third-party image hosts (IIIF scans in `view_transcription`) use the plain, untagged User-Agent.
+
+On `initialize` the server also logs the raw `User-Agent`, `Origin` and `clientInfo` (`msg: "mcp initialize"`), so the client mapping can be refined from the runtime logs.
+
+What this does **not** measure:
+
+* `initialize`, `tools/list` and `resources/read` never reach the upstream API, so handshakes and tool listings are invisible in the access log.
+* With Redis enabled (self-hosted), cache hits produce no upstream request and are not counted. The hosted endpoint runs without Redis, so there every tool call is one upstream request (paginated SSE/stream calls are one request per page).
+* Stateless transport: there is no session id, so calls cannot be grouped into conversations.
+
+The operator's Grafana dashboard built on this is described in [Grafana dashboard](#grafana-dashboard).
+
 ---
 
 # Project Files
@@ -247,6 +274,7 @@ GET /health
 ```text
 generate.ts
 server.ts
+client-tag.ts      client classification + tagged upstream User-Agent
 tsconfig.json
 package.json
 .env.example
@@ -631,8 +659,14 @@ The full privacy policies of the operators apply in addition to this section:
 * **Tool arguments** (e.g. a search name, an archive code, a record
   identifier) are received from the MCP client.
 * **HTTP request metadata** — method, path, status code, latency, and the
-  source IP — is observed by the reverse proxy in front of the hosted
-  endpoint at `mcp.openarchieven.nl`.
+  source IP — is observed by the hosting platform (Vercel) in front of the
+  hosted endpoint at `mcp.openarchieven.nl`.
+* **Client product name**: the server derives a short product tag (for
+  example `claude-ai` or `chatgpt`) from the caller's `User-Agent`, `Origin`
+  or MCP `clientInfo`, and includes it, with the tool name, in the
+  User-Agent of its request to the Open Archives API. See
+  [Usage telemetry](#usage-telemetry). It identifies the software, not
+  the person.
 * No accounts, cookies, tokens, or session identifiers are collected.
   The server is anonymous-by-design.
 
@@ -663,7 +697,8 @@ observability third parties involved.
 | Tool arguments and responses | Not persisted by the application |
 | Application logs | Ephemeral (`stdout`, lost on restart) |
 | Redis cache entries | Per-tool TTL (6 hours – 7 days; immutable historical lookups never expire). See [Redis Cache](#redis-cache). |
-| Reverse-proxy access logs | Per the hosting provider's standard retention policy |
+| Hosting-platform request logs | Per the hosting provider's standard retention policy |
+| Open Archives API access logs (incl. the tool arguments in the request URL and the client product tag) | About 14 days as files, 30 days in the operator's monitoring (Grafana Loki) |
 
 ## Security
 
@@ -702,7 +737,7 @@ For privacy questions or requests, contact:
 # Version
 
 ```text
-v1.0
+v1.2.0
 ```
 
 Schema-perfect OpenAPI-generated MCP server for Open Archives.

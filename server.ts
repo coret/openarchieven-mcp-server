@@ -40,6 +40,13 @@ import {
   secondsUntilUtcMidnight,
 } from './cache-ttl.js';
 import { findUntitledTools, titleFor } from './tool-titles.js';
+import {
+  classifyClient,
+  deploymentHost,
+  upstreamUserAgent,
+  type TelemetryContext,
+  type Via,
+} from './client-tag.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -69,7 +76,11 @@ const pkg = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'),
 ) as { name: string; version: string };
 const UA_NAME = pkg.name.split('/').pop() ?? pkg.name;
-const USER_AGENT = `${UA_NAME}/${pkg.version} (+https://github.com/coret/openarchieven-mcp-server)`;
+const UA_PRODUCT = `${UA_NAME}/${pkg.version}`;
+const UA_HOMEPAGE = 'https://github.com/coret/openarchieven-mcp-server';
+// Plain User-Agent for third-party hosts (IIIF images): no telemetry tags.
+const USER_AGENT = upstreamUserAgent(UA_PRODUCT, UA_HOMEPAGE);
+const HOST = deploymentHost();
 
 // Origin allowlist for the remote MCP endpoint (DNS-rebinding defense).
 // Hardcoded Claude origins are always allowed; ALLOWED_ORIGINS adds more.
@@ -261,6 +272,9 @@ function buildZodShape(params: ParamDef[]): Record<string, z.ZodTypeAny> {
 async function callUpstream(
   tool: ToolDef,
   params: Record<string, unknown>,
+  ctx?: TelemetryContext,
+  /** Tool name to report upstream when it differs from tool.name (view_transcription). */
+  reportAs?: string,
 ): Promise<unknown> {
   const key = cacheKey(tool.name, params);
   const cached = await cacheGet(key);
@@ -277,7 +291,11 @@ async function callUpstream(
   const t0 = Date.now();
   const res = await axios.get(url, {
     params,
-    headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
+    headers: {
+      Accept: 'application/json',
+      // Tagged so the API access log shows tool / client / host / transport.
+      'User-Agent': upstreamUserAgent(UA_PRODUCT, UA_HOMEPAGE, reportAs ?? tool.name, ctx, HOST),
+    },
     timeout: 15_000,
   });
   log.info({ tool: tool.name, status: res.status, ms: Date.now() - t0 }, 'upstream ok');
@@ -419,9 +437,9 @@ async function fetchImageDataUrl(
   }
 }
 
-async function fetchTranscriptionPage(id: string): Promise<ViewerPage> {
+async function fetchTranscriptionPage(id: string, ctx?: TelemetryContext): Promise<ViewerPage> {
   if (!SHOW_TX) throw new Error('show_transcription tool not available');
-  const data = (await callUpstream(SHOW_TX, { id, lang: 'nl' })) as {
+  const data = (await callUpstream(SHOW_TX, { id, lang: 'nl' }, ctx, 'view_transcription')) as {
     page?: unknown;
     transcript?: unknown;
     thumb_url?: string;
@@ -455,7 +473,7 @@ type ViewerContent =
   | { type: 'text'; text: string }
   | { type: 'image'; data: string; mimeType: string };
 
-function registerViewer(server: McpServer): void {
+function registerViewer(server: McpServer, ctx?: TelemetryContext): void {
   registerAppTool(
     server,
     'view_transcription',
@@ -487,7 +505,7 @@ function registerViewer(server: McpServer): void {
       _meta: { ui: { resourceUri: VIEWER_URI } },
     },
     async ({ ids, highlight_term }) => {
-      const settled = await Promise.allSettled(ids.map(fetchTranscriptionPage));
+      const settled = await Promise.allSettled(ids.map((id) => fetchTranscriptionPage(id, ctx)));
       const pages = settled
         .filter((r): r is PromiseFulfilledResult<ViewerPage> => r.status === 'fulfilled')
         .map((r) => r.value);
@@ -557,10 +575,10 @@ function registerViewer(server: McpServer): void {
 
 // ─── MCP Server factory ───────────────────────────────────────────────────────
 
-function createMcpServer(): McpServer {
+function createMcpServer(ctx?: TelemetryContext): McpServer {
   const server = new McpServer({
     name: 'openarchieven',
-    version: '1.1.1',
+    version: '1.2.0',
   });
 
   const registerTool = (name: string, tool: ToolDef) => {
@@ -580,9 +598,9 @@ function createMcpServer(): McpServer {
         },
       },
       async (args) => {
-        log.info({ tool: name, args }, 'mcp tool call');
+        log.info({ tool: name, client: ctx?.client, args }, 'mcp tool call');
         try {
-          const result = await callUpstream(tool, args as Record<string, unknown>);
+          const result = await callUpstream(tool, args as Record<string, unknown>, ctx);
           return {
             content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
           };
@@ -600,7 +618,7 @@ function createMcpServer(): McpServer {
 
   for (const tool of TOOLS) registerTool(tool.name, tool);
 
-  registerViewer(server);
+  registerViewer(server, ctx);
 
   return server;
 }
@@ -616,12 +634,13 @@ interface Page {
 async function* paginate(
   tool: ToolDef,
   params: Record<string, unknown>,
+  ctx?: TelemetryContext,
 ): AsyncGenerator<Page> {
   const MAX_PAGES = 20;
   const numberShow = (params['number_show'] as number | undefined) ?? 10;
 
   if (!tool.pageable) {
-    const data = await callUpstream(tool, params);
+    const data = await callUpstream(tool, params, ctx);
     yield { data, pageNum: 1, done: true };
     return;
   }
@@ -629,7 +648,7 @@ async function* paginate(
   let start = (params['start'] as number | undefined) ?? 0;
 
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const result = await callUpstream(tool, { ...params, start }) as Record<string, unknown>;
+    const result = await callUpstream(tool, { ...params, start }, ctx) as Record<string, unknown>;
     const response = result['response'] as Record<string, unknown> | undefined;
     const docs = (response?.['docs'] as unknown[]) ?? [];
     const numberFound = (response?.['number_found'] as number | undefined) ?? 0;
@@ -643,6 +662,20 @@ async function* paginate(
     if (done) break;
     start += numberShow;
   }
+}
+
+// ─── Telemetry context ────────────────────────────────────────────────────────
+
+/** Client tag + transport for a request; see client-tag.ts and README "Usage telemetry". */
+function httpContext(req: Request, via: Via, clientInfo?: { name?: unknown; version?: unknown } | null): TelemetryContext {
+  return {
+    client: classifyClient({
+      ua: req.get('user-agent'),
+      origin: req.get('origin'),
+      clientInfo,
+    }),
+    via,
+  };
 }
 
 // ─── Request logging middleware ───────────────────────────────────────────────
@@ -723,7 +756,7 @@ app.post('/tools/:name', async (req: Request, res: Response) => {
   }
 
   try {
-    const result = await callUpstream(tool, req.body as Record<string, unknown>);
+    const result = await callUpstream(tool, req.body as Record<string, unknown>, httpContext(req, 'http'));
     res.json(result);
   } catch (err) {
     const status = axios.isAxiosError(err) ? (err.response?.status ?? 500) : 500;
@@ -754,7 +787,7 @@ app.get('/events/:name', async (req: Request, res: Response) => {
     const params = req.query as Record<string, unknown>;
     log.info({ tool: name, params }, 'sse stream start');
     let pages = 0;
-    for await (const page of paginate(tool, params)) {
+    for await (const page of paginate(tool, params, httpContext(req, 'sse'))) {
       res.write(`event: page\ndata: ${JSON.stringify(page.data)}\n\n`);
       pages++;
       if (page.done) break;
@@ -787,7 +820,7 @@ app.post('/stream/:name', async (req: Request, res: Response) => {
     const params = req.body as Record<string, unknown>;
     log.info({ tool: name, params }, 'chunked stream start');
     let pages = 0;
-    for await (const page of paginate(tool, params)) {
+    for await (const page of paginate(tool, params, httpContext(req, 'stream'))) {
       res.write(JSON.stringify(page.data) + '\n');
       pages++;
       if (page.done) break;
@@ -851,7 +884,21 @@ async function handleMcp(req: Request, res: Response, next: NextFunction) {
   const body = req.body as JSONRPCMessage;
   const isNotification = !('id' in body);
 
-  const server = createMcpServer();
+  const method = (body as { method?: unknown }).method;
+  const clientInfo =
+    method === 'initialize'
+      ? ((body as { params?: { clientInfo?: { name?: unknown; version?: unknown } } }).params?.clientInfo ?? null)
+      : null;
+  const ctx = httpContext(req, 'mcp', clientInfo);
+  if (method === 'initialize') {
+    // Raw signals, so the client mapping in client-tag.ts can be refined from the logs.
+    log.info(
+      { ua: req.get('user-agent'), origin: req.get('origin'), clientInfo, client: ctx.client },
+      'mcp initialize',
+    );
+  }
+
+  const server = createMcpServer(ctx);
   const transport = new OneShotTransport();
 
   try {
