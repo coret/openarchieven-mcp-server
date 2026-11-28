@@ -10,8 +10,7 @@
     "start": "tsx server.ts",
     "build": "tsc",
     "test": "node --import tsx --test tests/*.test.ts",
-    "build:viewer": "vite build",
-    "vercel-build": "tsx generate.ts ./openapi.yaml && vite build"
+    "build:viewer": "vite build"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.7.4",

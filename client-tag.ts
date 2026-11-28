@@ -119,7 +119,7 @@ export function deploymentHost(env: NodeJS.ProcessEnv = process.env): string {
 /**
  * User-Agent for upstream API calls, e.g.
  *   openarchieven-mcp-server/1.2.0 (+https://github.com/coret/openarchieven-mcp-server;
- *   tool=search_records; client=claude-ai; host=vercel; via=mcp)
+ *   tool=search_records; client=claude-ai; host=hosted; via=mcp)
  * Without a context (startup, internal calls) only name/version and URL are sent.
  */
 export function upstreamUserAgent(

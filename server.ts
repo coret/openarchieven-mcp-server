@@ -1012,7 +1012,7 @@ app.get('/', (req: Request, res: Response) => {
 initRedis();
 
 // Only bind a port when run directly (e.g. `tsx server.ts`).
-// When imported (e.g. by api/index.ts on Vercel) we just export the app.
+// When imported (e.g. by tests or another HTTP server) we just export the app.
 const isEntrypoint =
   import.meta.url === pathToFileURL(process.argv[1] ?? '').href;
 
