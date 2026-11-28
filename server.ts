@@ -23,15 +23,21 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import axios from 'axios';
 import { Redis } from 'ioredis';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import {
+  McpServer,
+  WebStandardStreamableHTTPServerTransport,
+  createMcpHandler,
+  isLegacyRequest,
+  type McpHandlerRequestOptions,
+} from '@modelcontextprotocol/server';
+import { toNodeHandler } from '@modelcontextprotocol/node';
 import {
   registerAppTool,
   registerAppResource,
   RESOURCE_MIME_TYPE,
 } from '@modelcontextprotocol/ext-apps/server';
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
-import { z } from 'zod';
+import * as z from 'zod/v4';
 import pino from 'pino';
 import type { ToolDef, ParamDef } from './generate.js';
 import {
@@ -233,11 +239,11 @@ async function cacheSet(key: string, value: unknown, toolName: string): Promise<
 
 // ─── Zod schema builder ───────────────────────────────────────────────────────
 
-function buildZodShape(params: ParamDef[]): Record<string, z.ZodTypeAny> {
-  const shape: Record<string, z.ZodTypeAny> = {};
+function buildZodShape(params: ParamDef[]): Record<string, z.ZodType> {
+  const shape: Record<string, z.ZodType> = {};
 
   for (const p of params) {
-    let base: z.ZodTypeAny;
+    let base: z.ZodType;
 
     if (p.enum) {
       const vals = p.enum as [string | number, ...(string | number)[]];
@@ -490,7 +496,7 @@ function registerViewer(server: McpServer, ctx?: TelemetryContext): void {
         'search_transcriptions / browse_transcriptions (form <ISIL>_<archive>_<page>, ' +
         'e.g. NL-SdmGA_1504889_11). Optionally highlight a term in the transcript. Hosts ' +
         'without MCP Apps support receive a text summary plus inline preview images.',
-      inputSchema: {
+      inputSchema: z.object({
         ids: z
           .array(z.string())
           .min(1)
@@ -500,7 +506,7 @@ function registerViewer(server: McpServer, ctx?: TelemetryContext): void {
           .string()
           .optional()
           .describe('Optional term to highlight in the transcription text.'),
-      },
+      }),
       annotations: {
         title: titleFor('view_transcription'),
         readOnlyHint: true,
@@ -583,10 +589,16 @@ function registerViewer(server: McpServer, ctx?: TelemetryContext): void {
 // ─── MCP Server factory ───────────────────────────────────────────────────────
 
 function createMcpServer(ctx?: TelemetryContext): McpServer {
-  const server = new McpServer({
-    name: 'openarchieven',
-    version: '1.3.0',
-  });
+  const server = new McpServer(
+    {
+      name: 'openarchieven',
+      version: '1.3.0',
+    },
+    {
+      // Stateless: the server can never push list_changed notifications.
+      capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+    },
+  );
 
   const registerTool = (name: string, tool: ToolDef) => {
     const shape = buildZodShape(tool.params);
@@ -596,7 +608,7 @@ function createMcpServer(ctx?: TelemetryContext): McpServer {
       {
         title,
         description: tool.description,
-        inputSchema: shape,
+        inputSchema: z.object(shape),
         annotations: {
           title, // legacy ToolAnnotations.title, for hosts that read the label from annotations
           readOnlyHint: true,
@@ -885,40 +897,49 @@ app.post('/stream/:name', async (req: Request, res: Response) => {
   }
 });
 
-// ── MCP endpoint — custom one-shot transport (no Accept-header requirement) ───
+// ── MCP endpoint (SDK v2) ─────────────────────────────────────────────────────
 //
-// StreamableHTTPServerTransport mandates Accept: application/json, text/event-stream.
-// Instead we implement a minimal Transport that handles one JSON-RPC round-trip
-// and returns the response directly as JSON — no special headers required.
+// Both protocol eras are served statelessly, a fresh McpServer per request:
+//   * 2026-07-28 ("modern"): createMcpHandler (server/discover, per-request _meta
+//     envelope, resultType, Mcp-Method / Mcp-Name headers, ttlMs / cacheScope);
+//     responseMode 'json' = a single JSON body (no tool emits progress).
+//   * 2025-11-25 and older ("legacy", initialize-based): a stateless
+//     WebStandardStreamableHTTPServerTransport with enableJsonResponse, so legacy
+//     clients keep getting plain JSON as with the v1 one-shot transport (the SDK's
+//     built-in legacy fallback would answer with SSE).
+// The telemetry context of the HTTP request reaches the factory via AsyncLocalStorage.
 
-class OneShotTransport implements Transport {
-  onmessage?: (message: JSONRPCMessage) => void;
-  onclose?: () => void;
-  onerror?: (error: Error) => void;
+const telemetryStore = new AsyncLocalStorage<TelemetryContext>();
+const serverFactory = () => createMcpServer(telemetryStore.getStore());
+const onMcpError = (err: Error) => log.error({ err: err.message }, 'mcp handler error');
 
-  private _resolve?: (message: JSONRPCMessage) => void;
+const modernHandler = createMcpHandler(serverFactory, {
+  legacy: 'reject',
+  responseMode: 'json',
+  onerror: onMcpError,
+});
 
-  async start(): Promise<void> {}
-  async close(): Promise<void> { this.onclose?.(); }
-
-  // Called by McpServer to send the response back to us
-  async send(message: JSONRPCMessage): Promise<void> {
-    // Only resolve on messages that carry an id (responses), not notifications
-    if ('id' in message) this._resolve?.(message);
-  }
-
-  // Deliver the incoming request to the McpServer
-  deliver(message: JSONRPCMessage): void {
-    this.onmessage?.(message);
-  }
-
-  waitForResponse(timeoutMs = 30_000): Promise<JSONRPCMessage> {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('MCP response timeout')), timeoutMs);
-      this._resolve = (msg) => { clearTimeout(timer); resolve(msg); };
-    });
+async function legacyJsonHandler(request: globalThis.Request, options?: McpHandlerRequestOptions) {
+  const server = serverFactory();
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  transport.onerror = onMcpError;
+  await server.connect(transport);
+  try {
+    return await transport.handleRequest(request, { parsedBody: options?.parsedBody });
+  } finally {
+    void server.close().catch(() => undefined);
   }
 }
+
+const mcpNodeHandler = toNodeHandler({
+  fetch: async (request: globalThis.Request, options?: McpHandlerRequestOptions) =>
+    (await isLegacyRequest(request, options?.parsedBody))
+      ? legacyJsonHandler(request, options)
+      : modernHandler.fetch(request, options),
+});
 
 function validateOrigin(req: Request, res: Response, next: NextFunction) {
   const origin = req.headers.origin as string | undefined;
@@ -930,58 +951,75 @@ function validateOrigin(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-async function handleMcp(req: Request, res: Response, next: NextFunction) {
-  const body = req.body as JSONRPCMessage;
-  const isNotification = !('id' in body);
+type ClientInfoLike = { name?: unknown; version?: unknown } | null;
 
-  const method = (body as { method?: unknown }).method;
-  const clientInfo =
-    method === 'initialize'
-      ? ((body as { params?: { clientInfo?: { name?: unknown; version?: unknown } } }).params?.clientInfo ?? null)
-      : null;
-  const ctx = httpContext(req, 'mcp', clientInfo);
-  // Picked up by the request-logging middleware.
-  res.locals['rpc'] = typeof method === 'string' ? method : undefined;
-  res.locals['client'] = ctx.client;
-  if (method === 'tools/call') {
-    const toolName = (body as { params?: { name?: unknown } }).params?.name;
-    if (typeof toolName === 'string') res.locals['tool'] = toolName;
+/** clientInfo from a legacy initialize, or from a modern request's _meta envelope. */
+function clientInfoOf(body: unknown): ClientInfoLike {
+  const b = body as { method?: unknown; params?: Record<string, unknown> } | undefined;
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return null;
+  if (b.method === 'initialize') {
+    return (b.params?.['clientInfo'] as ClientInfoLike) ?? null;
   }
-  if (method === 'initialize') {
+  const meta = b.params?.['_meta'] as Record<string, unknown> | undefined;
+  return (meta?.['io.modelcontextprotocol/clientInfo'] as ClientInfoLike) ?? null;
+}
+
+function handleMcp(req: Request, res: Response) {
+  const body: unknown = req.is('application/json') ? req.body : undefined;
+  const msg = body && typeof body === 'object' && !Array.isArray(body)
+    ? (body as { method?: unknown; params?: { name?: unknown } })
+    : undefined;
+  const method = msg?.method;
+  const clientInfo = clientInfoOf(body);
+  const ctx = httpContext(req, 'mcp', clientInfo);
+
+  // Picked up by the request-logging middleware.
+  res.locals['rpc'] = typeof method === 'string' ? method : Array.isArray(body) ? 'batch' : undefined;
+  res.locals['client'] = ctx.client;
+  if (method === 'tools/call' && typeof msg?.params?.name === 'string') res.locals['tool'] = msg.params.name;
+
+  if (method === 'initialize' || method === 'server/discover') {
     // Raw signals, so the client mapping in client-tag.ts can be refined from the logs.
     log.info(
-      { ua: req.get('user-agent'), origin: req.get('origin'), clientInfo, client: ctx.client },
-      'mcp initialize',
+      { rpc: method, ua: req.get('user-agent'), origin: req.get('origin'), clientInfo, client: ctx.client },
+      'mcp handshake',
     );
   }
 
-  const server = createMcpServer(ctx);
-  const transport = new OneShotTransport();
-
-  try {
-    await server.connect(transport);
-
-    if (isNotification) {
-      transport.deliver(body);
-      res.status(202).end();
-      return;
-    }
-
-    const responsePromise = transport.waitForResponse();
-    transport.deliver(body);
-    const response = await responsePromise;
-    res.json(response);
-  } catch (err) {
-    next(err);
-  } finally {
-    server.close().catch(() => undefined);
+  // JSON-RPC batching was removed from MCP in 2025-06-18.
+  if (Array.isArray(body)) {
+    res.status(400).json({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: 'Invalid Request: JSON-RPC batches are not supported' },
+    });
+    return;
   }
+
+  // v1 never required the Streamable HTTP Accept header; keep simple JSON clients working.
+  const accept = req.headers.accept ?? '';
+  if (!accept.includes('text/event-stream') || !accept.includes('application/json')) {
+    req.headers.accept = 'application/json, text/event-stream';
+  }
+
+  telemetryStore.run(ctx, () => {
+    // Pass the body express.json() already parsed; for other content types the SDK
+    // reads the raw stream itself (and answers 415).
+    void mcpNodeHandler(req, res, body);
+  });
+}
+
+function methodNotAllowed(_req: Request, res: Response) {
+  res.setHeader('Allow', 'POST');
+  res.status(405).json({ error: 'Method Not Allowed. Use POST for MCP JSON-RPC.' });
 }
 
 // Mounted on both / (canonical public URL) and /mcp (local/legacy).
 // POST-only; Origin is validated to prevent DNS-rebinding from untrusted sites.
 app.post('/', validateOrigin, handleMcp);
 app.post('/mcp', validateOrigin, handleMcp);
+app.delete(['/', '/mcp'], methodNotAllowed);
+app.get('/mcp', methodNotAllowed);
 
 // GET / — content-negotiated:
 //   Accept: text/event-stream  → 405 (MCP spec: no server-initiated SSE here)
@@ -1005,6 +1043,17 @@ app.get('/', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.send(body);
   });
+});
+
+// Malformed JSON on the MCP endpoint: a JSON-RPC parse error (-32700), not Express's
+// HTML 400 page.
+app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+  const type = (err as { type?: unknown } | null)?.type;
+  if (type === 'entity.parse.failed' && (req.path === '/' || req.path === '/mcp')) {
+    res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+    return;
+  }
+  next(err);
 });
 
 // ─── Start ────────────────────────────────────────────────────────────────────

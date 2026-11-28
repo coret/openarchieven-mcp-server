@@ -147,7 +147,19 @@ POST /       ← canonical public endpoint (mcp.openarchieven.nl)
 POST /mcp    ← local / legacy alias
 ```
 
-Stateless JSON-RPC transport — a new MCP server instance is created per request.
+Stateless Streamable HTTP: a new MCP server instance is created per request, and every response is a single JSON body (no SSE).
+
+| Protocol revision | How it is served |
+| --- | --- |
+| **2026-07-28** (current) | `server/discover`, per-request `_meta` envelope (`io.modelcontextprotocol/protocolVersion`, `clientCapabilities`, `clientInfo`), `resultType`, `serverInfo` in result `_meta`, `Mcp-Method` / `Mcp-Name` headers, `ttlMs` / `cacheScope` ([`createMcpHandler`](https://ts.sdk.modelcontextprotocol.io/v2/) of the v2 TypeScript SDK) |
+| **2025-11-25** and older (legacy) | `initialize`, then `tools/*` / `resources/*` on a fresh server per request (stateless `WebStandardStreamableHTTPServerTransport` with JSON responses) |
+
+Behaviour worth knowing:
+
+* JSON-RPC batches are rejected (`-32600`, HTTP 400); malformed JSON gives `-32700`; an unsupported `MCP-Protocol-Version` header gives HTTP 400.
+* `GET /mcp` and `DELETE` return 405 (`GET /` serves the landing page, or 405 for `Accept: text/event-stream`).
+* The `Accept` header is not required: requests without `text/event-stream` are treated as if they sent `application/json, text/event-stream`.
+* `listChanged` is `false`: a stateless server never pushes list notifications.
 
 > **Origin validation:** Browser requests must come from `claude.ai`,
 > `claude.com`, or any domain listed in `ALLOWED_ORIGINS`. Requests with no
@@ -285,6 +297,7 @@ Limits:
 generate.ts
 server.ts
 client-tag.ts      client classification + tagged upstream User-Agent
+tests/golden/      capture.ts: structural snapshot of tools/list + one call per tool
 tsconfig.json
 package.json
 .env.example
@@ -297,8 +310,9 @@ generated/
 
 # Requirements
 
-* Node.js 18+
+* Node.js 20+
 * npm
+* MCP TypeScript SDK v2 (`@modelcontextprotocol/server`, `@modelcontextprotocol/node`), zod 4
 * optional Redis server
 
 ---
@@ -531,7 +545,7 @@ Expected (newline-delimited JSON):
 
 ---
 
-# 8. MCP Initialize
+# 8. MCP Initialize (legacy, 2025-11-25)
 
 ```bash
 curl -X POST http://localhost:3001/ \
@@ -542,10 +556,31 @@ curl -X POST http://localhost:3001/ \
   "id": 1,
   "method": "initialize",
   "params": {
-    "protocolVersion": "2025-03-26",
+    "protocolVersion": "2025-11-25",
     "capabilities": {},
     "clientInfo": { "name": "test", "version": "1.0" }
   }
+}'
+```
+
+---
+
+# 8b. MCP Discover (2026-07-28)
+
+```bash
+curl -X POST http://localhost:3001/ \
+-H "Content-Type: application/json" \
+-H "MCP-Protocol-Version: 2026-07-28" \
+-H "Mcp-Method: server/discover" \
+-d '{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "server/discover",
+  "params": { "_meta": {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientCapabilities": {},
+    "io.modelcontextprotocol/clientInfo": { "name": "test", "version": "1.0" }
+  } }
 }'
 ```
 
