@@ -84,7 +84,7 @@
 <body>
 <main>
 
-  <h1>Open Archives MCP Server <span class="badge">v1.3.0</span></h1>
+  <h1>Open Archives MCP Server <span class="badge">v2.0.0</span></h1>
   <p class="tagline">MCP server for the Open Archives genealogical search engine — archival records, historical weather, census data, and full-text page transcriptions of historical documents.</p>
 
   <h2>Use with Claude</h2>
@@ -97,7 +97,8 @@
 
   <h2>Capabilities &amp; transports</h2>
   <ul class="endpoints">
-    <li><code>POST /</code> &mdash; MCP JSON-RPC (Streamable HTTP, canonical endpoint, Origin-validated)</li>
+    <li><code>POST /</code> &mdash; MCP JSON-RPC (Streamable HTTP, canonical endpoint, Origin-validated); protocol 2026-07-28 (<code>server/discover</code>) and 2025-11-25 (<code>initialize</code>)</li>
+    <li>Tools with structured output, record resources (<code>openarchieven://record/{archive}/{identifier}</code>, Markdown), archive-code completion and three research prompts</li>
     <li><code>POST /mcp</code> &mdash; MCP JSON-RPC (legacy alias)</li>
     <li><code>GET /tools</code> &middot; <code>POST /tools/:name</code> &mdash; direct HTTP JSON tool calls</li>
     <li><code>GET /events/:name</code> &mdash; SSE streaming with auto-pagination</li>

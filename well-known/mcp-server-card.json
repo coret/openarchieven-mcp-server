@@ -1,11 +1,11 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/mcp-server-card/v1.json",
   "version": "1.0",
-  "protocolVersion": "2025-06-18",
+  "protocolVersion": "2026-07-28",
   "serverInfo": {
     "name": "io.github.coret/openarchieven-mcp-server",
     "title": "Open Archives",
-    "version": "1.3.0"
+    "version": "2.0.0"
   },
   "description": "MCP server for the Open Archives genealogical search engine, including full-text page transcriptions of historical documents.",
   "documentationUrl": "https://github.com/coret/openarchieven-mcp-server",
@@ -14,7 +14,16 @@
     "endpoint": "/"
   },
   "capabilities": {
-    "tools": { "listChanged": false }
+    "tools": {
+      "listChanged": false
+    },
+    "resources": {
+      "listChanged": false
+    },
+    "prompts": {
+      "listChanged": false
+    },
+    "completions": {}
   },
   "authentication": {
     "required": false,

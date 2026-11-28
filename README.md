@@ -15,7 +15,9 @@ https://api.openarchieven.nl/openapi.yaml   (remote)
 
 A schema-aware server that automatically converts the OpenAPI specification into callable tools and exposes them through multiple transports:
 
-* MCP Remote (JSON-RPC over StreamableHTTP)
+* MCP Remote (JSON-RPC over Streamable HTTP), MCP spec **2026-07-28** and legacy **2025-11-25**, on the v2 TypeScript SDK
+* 22 tools (21 generated from OpenAPI, plus the `view_transcription` MCP App), 8 with `outputSchema` / `structuredContent`
+* Record resources with completion, `resource_link` blocks in search results, three research prompts, server instructions
 * HTTP JSON API
 * SSE streaming with auto-pagination
 * Chunked HTTP streaming with auto-pagination
@@ -319,13 +321,14 @@ Application log lines (since v1.3.0):
 ```
 
 * `cache` is `hit`, `miss`, `mixed` (several upstream calls, e.g. `view_transcription` or a paginated stream) or `none`; failed calls are logged at `warn` with `ok:false`, `err` and the upstream `status`.
-* `rpc` is the JSON-RPC method (`initialize`, `tools/list`, `tools/call`, ...), so handshakes and tool listings can be counted per client.
-* On `initialize` the server also logs the raw `User-Agent`, `Origin` and `clientInfo` (`msg: "mcp initialize"`), so the client mapping can be refined.
+* `rpc` is the JSON-RPC method (`server/discover`, `initialize`, `tools/list`, `tools/call`, `resources/read`, `prompts/get`, ...), so handshakes and listings can be counted per client. 2026-07-28 clients have no `initialize`: count new conversations as `initialize` + `server/discover`.
+* On `initialize` and `server/discover` the server also logs the raw `User-Agent`, `Origin` and `clientInfo` (`msg: "mcp handshake"`), so the client mapping can be refined. 2026-07-28 clients send `clientInfo` with every request (`_meta`), so their client tag no longer depends on the User-Agent.
+* Reads of the record resource are logged as `msg: "resource read"` (archive, client, ok, ms).
 
 Limits:
 
 * With Redis (the hosted endpoint uses it), cache hits produce no upstream request: count tool calls from the application log, not from the upstream access log.
-* Stateless transport: there is no session id, so calls cannot be grouped into conversations, and `clientInfo` is only known on `initialize` (later requests are classified by `Origin` / `User-Agent`).
+* Stateless transport: there is no session id, so calls cannot be grouped into conversations. For legacy clients `clientInfo` is only known on `initialize` (later requests are classified by `Origin` / `User-Agent`).
 
 ---
 
@@ -824,6 +827,21 @@ For privacy questions or requests, contact:
 
 ---
 
+# Roadmap
+
+- [x] MCP spec 2026-07-28 next to legacy 2025-11-25 (SDK v2)
+- [x] Server instructions, identity metadata, icons, cache hints
+- [x] `outputSchema` / `structuredContent` for object responses
+- [x] Record resources, completion, `resource_link` in search results
+- [x] Prompts for common research workflows
+- [ ] Fix `openapi.yaml` (array-valued `eventplace`, empty `firstnames` as `[]`), then drop the `NO_OUTPUT_SCHEMA` exclusions
+- [ ] `outputSchema` for the 9 array responses (2026-07-28 allows any JSON value as `structuredContent`; legacy clients expect an object)
+- [ ] Icons on `view_transcription` once ext-apps' `registerAppTool` accepts them
+- [ ] Progress notifications for paginated SSE/stream calls (needs `responseMode: 'sse'` for those requests)
+- [ ] More MCP Apps (e.g. a record or family view)
+
+---
+
 # Recommended Production Upgrades
 
 * HTTPS reverse proxy (Apache / nginx / caddy), with `HOST=127.0.0.1`
@@ -837,7 +855,7 @@ For privacy questions or requests, contact:
 # Version
 
 ```text
-v1.3.0
+v2.0.0
 ```
 
 Schema-perfect OpenAPI-generated MCP server for Open Archives.
